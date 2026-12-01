@@ -13,66 +13,108 @@ type wnAddIn struct {
 	Description string   `json:"description" jsonschema:"Full description of the work item"`
 	Tags        []string `json:"tags,omitempty" jsonschema:"Optional tags"`
 	DependsOn   []string `json:"depends_on,omitempty" jsonschema:"Optional IDs this item will depend on (e.g. current task); preserves agentic queue order when adding follow-up items"`
-	Root        string   `json:"root,omitempty" jsonschema:"Optional project root path (directory containing .wn); if omitted, uses process cwd"`
+	mcpScope
 }
 
 func handleWnAdd(ctx context.Context, req *mcp.CallToolRequest, in wnAddIn) (*mcp.CallToolResult, any, error) {
-	store, root, err := getStoreWithRoot(ctx, in.Root)
-	if err != nil {
-		return nil, nil, err
-	}
 	if in.Description == "" {
 		return errResult("error: description is required"), nil, nil
 	}
-	id, err := GenerateID(store)
-	if err != nil {
-		return nil, nil, err
-	}
-	now := time.Now().UTC()
-	deps := uniqueStrings(in.DependsOn)
-	if len(deps) > 0 {
-		existing, err := store.List()
+	scope := in.mcpScope
+	createdInbox := ""
+	if scope.Project == "" {
+		own, err := mcpOwnRoot(scope)
 		if err != nil {
 			return nil, nil, err
 		}
-		for _, depID := range deps {
-			if _, err := store.Get(depID); err != nil {
-				return errResult(fmt.Sprintf("depends_on: item %s not found", depID)), nil, nil
+		if own == "" {
+			// No own project: use a qualified dependency's project, else the default project.
+			for _, d := range in.DependsOn {
+				if p, _, ok := SplitQualifiedID(d); ok && p != "" {
+					scope.Project = p
+					break
+				}
+			}
+			if scope.Project == "" {
+				dp, err := ResolveDefaultProject()
+				if err != nil {
+					return errResult(err.Error()), nil, nil
+				}
+				scope.Project = dp.Name
+				if dp.Created {
+					createdInbox = dp.Root
+				}
 			}
 		}
-		newItemWithDeps := &Item{ID: id, DependsOn: deps}
-		itemsWithNew := append(existing, newItemWithDeps)
-		for _, depID := range deps {
-			if WouldCreateCycle(itemsWithNew, id, depID) {
-				return errResult(fmt.Sprintf("circular dependency detected, could not add item depending on %s", depID)), nil, nil
+	}
+	// Capture is always allowed, so this is not a gated write.
+	return withTarget(ctx, scope, "", false, func(t mcpTarget) (*mcp.CallToolResult, error) {
+		store := t.Store
+		deps := make([]string, 0, len(in.DependsOn))
+		for _, d := range uniqueStrings(in.DependsOn) {
+			if p, bare, ok := SplitQualifiedID(d); ok {
+				if p != t.Project {
+					return errResult(ErrDifferentProjects.Error()), nil
+				}
+				d = bare
+			}
+			deps = append(deps, d)
+		}
+		deps = uniqueStrings(deps)
+		id, err := GenerateID(store)
+		if err != nil {
+			return nil, err
+		}
+		now := time.Now().UTC()
+		if len(deps) > 0 {
+			existing, err := store.List()
+			if err != nil {
+				return nil, err
+			}
+			for _, depID := range deps {
+				if _, err := store.Get(depID); err != nil {
+					return errResult(fmt.Sprintf("depends_on: item %s not found", depID)), nil
+				}
+			}
+			newItemWithDeps := &Item{ID: id, DependsOn: deps}
+			itemsWithNew := append(existing, newItemWithDeps)
+			for _, depID := range deps {
+				if WouldCreateCycle(itemsWithNew, id, depID) {
+					return errResult(fmt.Sprintf("circular dependency detected, could not add item depending on %s", depID)), nil
+				}
 			}
 		}
-	}
-	item := &Item{
-		ID:          id,
-		Description: in.Description,
-		Created:     now,
-		Updated:     now,
-		Tags:        in.Tags,
-		DependsOn:   deps,
-		Log:         []LogEntry{{At: now, Kind: "created"}},
-	}
-	for _, depID := range deps {
-		item.Log = append(item.Log, LogEntry{At: now, Kind: "depend_added", Msg: depID})
-	}
-	if err := store.Put(item); err != nil {
-		return nil, nil, err
-	}
-	if err := WithMetaLock(root, func(m Meta) (Meta, error) {
-		m.CurrentID = id
-		return m, nil
-	}); err != nil {
-		return nil, nil, err
-	}
-	// Structured JSON so agents can parse id without scraping text.
-	out := map[string]string{"id": id}
-	raw, _ := json.Marshal(out)
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}}, out, nil
+		item := &Item{
+			ID:          id,
+			Description: in.Description,
+			Created:     now,
+			Updated:     now,
+			Tags:        in.Tags,
+			DependsOn:   deps,
+			Log:         []LogEntry{{At: now, Kind: "created"}},
+		}
+		for _, depID := range deps {
+			item.Log = append(item.Log, LogEntry{At: now, Kind: "depend_added", Msg: depID})
+		}
+		if err := store.Put(item); err != nil {
+			return nil, err
+		}
+		if !t.Foreign {
+			if err := WithMetaLock(t.Root, func(m Meta) (Meta, error) {
+				m.CurrentID = id
+				return m, nil
+			}); err != nil {
+				return nil, err
+			}
+		}
+		// Structured JSON so agents can parse id without scraping text.
+		raw, _ := json.Marshal(map[string]string{"id": t.Display(id)})
+		text := string(raw)
+		if createdInbox != "" {
+			text += fmt.Sprintf(" (created inbox project at %s)", createdInbox)
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil
+	})
 }
 
 // uniqueStrings returns a copy of s with duplicate strings removed (order preserved).
@@ -173,8 +215,8 @@ type showOutput struct {
 }
 
 type wnShowIn struct {
-	ID   string `json:"id,omitempty" jsonschema:"Work item id; omit for current task"`
-	Root string `json:"root,omitempty" jsonschema:"Optional project root path (directory containing .wn); if omitted, uses process cwd"`
+	ID string `json:"id,omitempty" jsonschema:"Work item id, or <project>:<id>; omit for current task"`
+	mcpScope
 }
 
 // itemToShowOutput converts an Item to showOutput, ensuring slice fields are non-nil for JSON agents.
@@ -211,9 +253,23 @@ func itemToShowOutput(item *Item) showOutput {
 	return out
 }
 
+// qualifyShowOutput qualifies the item id and dependencies when the target is another project.
+func qualifyShowOutput(t mcpTarget, out showOutput) showOutput {
+	if !t.Foreign && !t.Global {
+		return out
+	}
+	out.ID = t.Display(out.ID)
+	deps := make([]string, len(out.DependsOn))
+	for i, d := range out.DependsOn {
+		deps[i] = t.Display(d)
+	}
+	out.DependsOn = deps
+	return out
+}
+
 func handleWnShow(ctx context.Context, req *mcp.CallToolRequest, in wnShowIn) (*mcp.CallToolResult, any, error) {
-	return withItem(ctx, in.Root, in.ID, func(_ Store, item *Item) (*mcp.CallToolResult, error) {
-		out := itemToShowOutput(item)
+	return withTargetItem(ctx, in.mcpScope, in.ID, false, func(t mcpTarget, item *Item) (*mcp.CallToolResult, error) {
+		out := qualifyShowOutput(t, itemToShowOutput(item))
 		raw, err := json.MarshalIndent(&out, "", "  ")
 		if err != nil {
 			return nil, err
@@ -223,8 +279,8 @@ func handleWnShow(ctx context.Context, req *mcp.CallToolRequest, in wnShowIn) (*
 }
 
 type wnItemIn struct {
-	ID   string `json:"id" jsonschema:"Work item id (required)"`
-	Root string `json:"root,omitempty" jsonschema:"Optional project root path (directory containing .wn); if omitted, uses process cwd"`
+	ID string `json:"id" jsonschema:"Work item id, or <project>:<id> (required)"`
+	mcpScope
 }
 
 // handleWnItem returns full item JSON by id. Id is required (no current-task fallback), for use by subagents that only have an item id.
@@ -232,8 +288,8 @@ func handleWnItem(ctx context.Context, req *mcp.CallToolRequest, in wnItemIn) (*
 	if in.ID == "" {
 		return errResult("id is required"), nil, nil
 	}
-	return withItem(ctx, in.Root, in.ID, func(_ Store, item *Item) (*mcp.CallToolResult, error) {
-		out := itemToShowOutput(item)
+	return withTargetItem(ctx, in.mcpScope, in.ID, false, func(t mcpTarget, item *Item) (*mcp.CallToolResult, error) {
+		out := qualifyShowOutput(t, itemToShowOutput(item))
 		raw, err := json.MarshalIndent(&out, "", "  ")
 		if err != nil {
 			return nil, err

@@ -14,7 +14,8 @@ type wnListIn struct {
 	Limit  int    `json:"limit,omitempty" jsonschema:"Return at most N items (optional; no limit if 0 or omitted)"`
 	Offset int    `json:"offset,omitempty" jsonschema:"Skip first N items (optional)"`
 	Cursor string `json:"cursor,omitempty" jsonschema:"Start after this item id (optional; for key-set pagination)"`
-	Root   string `json:"root,omitempty" jsonschema:"Optional project root path (directory containing .wn); if omitted, uses process cwd"`
+	Global bool   `json:"global,omitempty" jsonschema:"List items across all registered projects (ids are <project>:<id>)"`
+	mcpScope
 }
 
 // listItemOut is the JSON shape for each item returned by wn_list (id, description, tags, status).
@@ -23,12 +24,49 @@ type listItemOut struct {
 	Description string   `json:"description"`
 	Tags        []string `json:"tags"`
 	Status      string   `json:"status"`
+	Project     string   `json:"project,omitempty"`
 }
 
 func handleWnList(ctx context.Context, req *mcp.CallToolRequest, in wnListIn) (*mcp.CallToolResult, any, error) {
-	store, root, err := getStoreWithRoot(ctx, in.Root)
-	if err != nil {
-		return nil, nil, err
+	if in.Global && in.Project != "" {
+		return errResult("project and global cannot be used together"), nil, nil
+	}
+	var store Store
+	var settings Settings
+	var tgt mcpTarget
+	global := in.Global
+	if !global && in.Project == "" {
+		own, err := mcpOwnRoot(in.mcpScope)
+		if err != nil {
+			return nil, nil, err
+		}
+		global = own == ""
+	}
+	if global {
+		reg, err := LoadRegistry()
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(reg.Projects) == 0 {
+			return errResult(ErrNoRoot.Error()), nil, nil
+		}
+		ms, err := NewMultiStore(reg, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		store = ms
+		settings, _ = ReadSettings()
+	} else {
+		t, res, err := resolveMCPTarget(in.mcpScope, "", false)
+		if err != nil {
+			return nil, nil, err
+		}
+		if res != nil {
+			return res, nil, nil
+		}
+		tgt = t
+		store = t.Store
+		settings, _ = ReadSettingsInRoot(t.Root)
 	}
 	allItems, err := store.List()
 	if err != nil {
@@ -42,7 +80,6 @@ func handleWnList(ctx context.Context, req *mcp.CallToolRequest, in wnListIn) (*
 		return nil, nil, err
 	}
 	var ordered []*Item
-	settings, _ := ReadSettingsInRoot(root)
 	if spec := SortSpecFromSettings(settings); len(spec) > 0 {
 		ordered = ApplySort(items, spec)
 	} else {
@@ -52,7 +89,7 @@ func handleWnList(ctx context.Context, req *mcp.CallToolRequest, in wnListIn) (*
 	start := 0
 	if in.Cursor != "" {
 		for i, it := range ordered {
-			if it.ID == in.Cursor {
+			if it.ID == in.Cursor || tgt.Display(it.ID) == in.Cursor {
 				start = i + 1
 				break
 			}
@@ -76,8 +113,13 @@ func handleWnList(ctx context.Context, req *mcp.CallToolRequest, in wnListIn) (*
 		if tags == nil {
 			tags = []string{}
 		}
+		id, project := it.ID, ItemProject(it)
+		if !global && tgt.Foreign {
+			id, project = tgt.Display(it.ID), tgt.Project
+		}
 		out[i] = listItemOut{
-			ID:          it.ID,
+			ID:          id,
+			Project:     project,
 			Description: FirstLine(it.Description),
 			Tags:        tags,
 			Status:      ItemListStatus(it, now, blockedSet[it.ID]),

@@ -8,8 +8,8 @@ import (
 )
 
 type wnSettingsGetIn struct {
-	Key  string `json:"key" jsonschema:"Dot-notation settings key to read (e.g. sort, runners.tmux-claude.cmd)"`
-	Root string `json:"root,omitempty" jsonschema:"Optional project root path (directory containing .wn); if omitted, uses process cwd"`
+	Key string `json:"key" jsonschema:"Dot-notation settings key to read (e.g. sort, runners.tmux-claude.cmd)"`
+	mcpScope
 }
 
 func handleWnSettingsGet(_ context.Context, _ *mcp.CallToolRequest, in wnSettingsGetIn) (*mcp.CallToolResult, any, error) {
@@ -18,6 +18,16 @@ func handleWnSettingsGet(_ context.Context, _ *mcp.CallToolRequest, in wnSetting
 	}
 
 	root := resolveSettingsRoot(in.Root)
+	if in.Project != "" {
+		reg, err := LoadRegistry()
+		if err != nil {
+			return nil, nil, err
+		}
+		root, err = reg.AvailableRoot(in.Project)
+		if err != nil {
+			return errResult(err.Error()), nil, nil
+		}
+	}
 	settings, err := ReadSettingsInRoot(root)
 	if err != nil {
 		return nil, nil, err

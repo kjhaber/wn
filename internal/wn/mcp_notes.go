@@ -16,7 +16,7 @@ type wnNoteSearchIn struct {
 	Value  string `json:"value,omitempty" jsonschema:"Optional exact note body to match"`
 	First  bool   `json:"first,omitempty" jsonschema:"Return only the oldest matching item (by created time)"`
 	Latest bool   `json:"latest,omitempty" jsonschema:"Return only the most recently updated matching item"`
-	Root   string `json:"root,omitempty" jsonschema:"Optional project root path (directory containing .wn); if omitted, uses process cwd"`
+	mcpScope
 }
 
 type noteSearchOut struct {
@@ -28,8 +28,8 @@ func handleWnNoteSearch(ctx context.Context, req *mcp.CallToolRequest, in wnNote
 	if in.First && in.Latest {
 		return errResult("first and latest are mutually exclusive"), nil, nil
 	}
-	return withStore(ctx, in.Root, func(store Store, _ string) (*mcp.CallToolResult, error) {
-		items, err := store.List()
+	return withTarget(ctx, in.mcpScope, "", false, func(t mcpTarget) (*mcp.CallToolResult, error) {
+		items, err := t.Store.List()
 		if err != nil {
 			return nil, err
 		}
@@ -66,7 +66,7 @@ func handleWnNoteSearch(ctx context.Context, req *mcp.CallToolRequest, in wnNote
 		}
 		out := make([]noteSearchOut, len(matches))
 		for i, it := range matches {
-			out[i] = noteSearchOut{ID: it.ID, Description: FirstLine(it.Description)}
+			out[i] = noteSearchOut{ID: t.Display(it.ID), Description: FirstLine(it.Description)}
 		}
 		raw, err := json.Marshal(&out)
 		if err != nil {

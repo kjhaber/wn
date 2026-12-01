@@ -31,11 +31,15 @@ func NewMCPServer() *mcp.Server {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "wn_add",
-		Description: "Add a work item. Returns the new item's id. Pass optional depends_on (array of item IDs) to set dependencies when adding follow-up items so agentic queue order is preserved. Use tags (e.g. priority:high) and status suspend for prioritization.",
+		Description: "Add a work item. Returns the new item's id. Pass optional depends_on (array of item IDs) to set dependencies when adding follow-up items so agentic queue order is preserved. Use tags (e.g. priority:high) and status suspend for prioritization. Pass project to add to a registered project; outside any project the item goes to the default project (an inbox is created if needed). depends_on ids must be in the same project.",
 	}, handleWnAdd)
 	mcp.AddTool(server, &mcp.Tool{
+		Name:        "wn_projects",
+		Description: "List registered projects as a JSON array of {name, path, status, default}. Use a project name with the project parameter or a <project>:<id> id to address items in other projects.",
+	}, handleWnProjects)
+	mcp.AddTool(server, &mcp.Tool{
 		Name:        "wn_list",
-		Description: "List undone work items (includes both available-for-claim and review-ready; excludes in-progress). Returns a JSON array of objects with id, description (first line), tags, and status (undone or review-ready). Order: dependency order. Optionally filter by tag (e.g. tag 'priority:high'). Pass limit (max items to return), optional offset (skip N items), or cursor (item id to start after) for pagination and smaller context.",
+		Description: "List undone work items (includes both available-for-claim and review-ready; excludes in-progress). Returns a JSON array of objects with id, description (first line), tags, and status (undone or review-ready). Order: dependency order. Optionally filter by tag (e.g. tag 'priority:high'). Pass project to list another registered project (ids come back as <project>:<id>), or global:true to list across all projects (each row includes a project field); outside any project, listing is global. Pass limit (max items to return), optional offset (skip N items), or cursor (item id to start after) for pagination and smaller context.",
 	}, handleWnList)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "wn_done",
@@ -51,11 +55,11 @@ func NewMCPServer() *mcp.Server {
 	}, handleWnDesc)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "wn_show",
-		Description: "Fetch full work item as JSON by id (tags, deps, notes, log, etc.). If id is omitted, uses current task.",
+		Description: "Fetch full work item as JSON by id (tags, deps, notes, log, etc.). If id is omitted, uses current task. Use <project>:<id> or the project parameter for other projects.",
 	}, handleWnShow)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "wn_item",
-		Description: "Get full work item JSON by id (tags, deps, notes, log, etc.). Id is required—use when you only have an item id (e.g. from wn_next or a subagent). No current-task fallback.",
+		Description: "Get full work item JSON by id (tags, deps, notes, log, etc.). Id is required—use when you only have an item id (e.g. from wn_next or a subagent). No current-task fallback. Use <project>:<id> or the project parameter for other projects.",
 	}, handleWnItem)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "wn_claim",
@@ -79,7 +83,7 @@ func NewMCPServer() *mcp.Server {
 	}, handleWnRmdepend)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "wn_note_search",
-		Description: "Search all work items for those having a note with the given name, optionally filtered by exact value. Returns a JSON array of {id, description} objects. Use first:true to return only the oldest match (by created time) or latest:true for the most recently updated — useful when deduplicating (e.g. looking up the item for a branch: name=wn:branch value=<branch> first=true).",
+		Description: "Search all work items for those having a note with the given name, optionally filtered by exact value. Returns a JSON array of {id, description} objects (ids are <project>:<id> for other projects; pass project to search one). Use first:true to return only the oldest match (by created time) or latest:true for the most recently updated — useful when deduplicating (e.g. looking up the item for a branch: name=wn:branch value=<branch> first=true).",
 	}, handleWnNoteSearch)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "wn_note_add",
@@ -115,7 +119,7 @@ func NewMCPServer() *mcp.Server {
 	}, handleWnPick)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "wn_root",
-		Description: "Return the absolute main git repository root path (worktree-aware). In a linked worktree, resolves to the main repo root. Returns JSON {root: \"/absolute/path\"}. Useful for agents that need to run git commands in the correct repo when operating from a worktree.",
+		Description: "Return the absolute main git repository root path (worktree-aware). In a linked worktree, resolves to the main repo root. Returns JSON {root: \"/absolute/path\"}. Useful for agents that need to run git commands in the correct repo when operating from a worktree. Pass project to get the root of a registered project.",
 	}, handleWnRoot)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "wn_verify",
@@ -123,7 +127,7 @@ func NewMCPServer() *mcp.Server {
 	}, handleWnVerify)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "wn_settings_get",
-		Description: "Read the value of a settings key from the merged effective settings (user + project overrides). Key uses dot notation (e.g. sort, runners.tmux-claude.cmd). Returns the raw string for string values, or JSON for objects/booleans/numbers. Sets IsError if the key is not found.",
+		Description: "Read the value of a settings key from the merged effective settings (user + project overrides). Key uses dot notation (e.g. sort, runners.tmux-claude.cmd). Returns the raw string for string values, or JSON for objects/booleans/numbers. Sets IsError if the key is not found. Pass project to read a registered project's settings.",
 	}, handleWnSettingsGet)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "wn_settings_set",
