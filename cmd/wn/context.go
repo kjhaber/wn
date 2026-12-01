@@ -51,7 +51,7 @@ func newCmdCtxForID(idArg string) (*cmdCtx, string, error) {
 	return cc, t.ID, nil
 }
 
-var errDifferentProjects = errors.New("items are in different projects")
+var errDifferentProjects = wn.ErrDifferentProjects
 
 // newCmdCtxForIDs resolves several (possibly qualified) id arguments, which
 // must all belong to the same project; otherwise it returns an
