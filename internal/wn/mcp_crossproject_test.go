@@ -484,3 +484,32 @@ func TestMCPWriteToolsNoOwnRootNoGateError(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPSettingsSetRefusesMCPKeysCaseInsensitive(t *testing.T) {
+	ctx, s, _, _, cleanup := setupMCPMulti(t)
+	defer cleanup()
+	userPath, err := userSettingsPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(userPath)
+	want := "mcp.* settings can only be changed by the user (wn settings set)"
+	for _, a := range []map[string]any{
+		{"key": "MCP.cross_project", "value": "true", "scope": "user"},
+		{"key": "Mcp.Cross_Project", "value": "true", "scope": "user"},
+		{"key": "MCP", "value": `{"cross_project":true}`, "scope": "user"},
+		{"key": " mcp.cross_project", "value": "true", "scope": "user"},
+	} {
+		res := callMCP(t, ctx, s, "wn_settings_set", a)
+		if !res.IsError || mcpResultText(res) != want {
+			t.Errorf("%v: res = %q", a, mcpResultText(res))
+		}
+	}
+	after, _ := os.ReadFile(userPath)
+	if string(before) != string(after) {
+		t.Errorf("user settings changed: %q -> %q", before, after)
+	}
+	if st, _ := ReadSettings(); st.MCP.CrossProject {
+		t.Errorf("cross_project got enabled")
+	}
+}

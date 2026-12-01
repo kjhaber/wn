@@ -52,7 +52,7 @@ func handleWnSettingsSet(_ context.Context, _ *mcp.CallToolRequest, in wnSetting
 	if in.Key == "" {
 		return errResult("key is required"), nil, nil
 	}
-	if in.Key == "mcp" || strings.HasPrefix(in.Key, "mcp.") {
+	if first, _, _ := strings.Cut(strings.TrimSpace(in.Key), "."); strings.EqualFold(strings.TrimSpace(first), "mcp") {
 		// Otherwise an agent could enable mcp.cross_project for itself.
 		return errResult("mcp.* settings can only be changed by the user (wn settings set)"), nil, nil
 	}
