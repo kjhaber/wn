@@ -42,7 +42,7 @@ wn done abc123 -m "Completed in git commit ca1f722"
 |--------|-------------|
 | `wn` | Show current task (or suggest `wn pick` / `wn next`) |
 | `wn init` | Create `.wn/` in the current directory |
-| `wn add -m "..."` | Add a work item (use `-t tag` for tags; omit `-m` to use `$EDITOR`) |
+| `wn add -m "..."` | Add a work item (use `-t tag` for tags; omit `-m` to use `$EDITOR`). Outside a project, or with `-g`, adds to the `default_project` (bootstrapping an `inbox` project if unset); `-p NAME` targets a specific project |
 | `wn rm [id ...]` | Remove work item(s). Omit id to remove the current task; pass one or more ids to remove those directly. |
 | `wn edit <id>` | Edit description in `$EDITOR` |
 | `wn tag add <tag-name> [--wid <id>]` | Add a tag. Omit `--wid` to use the current task. Use `-i` to pick items with fzf and toggle the tag on each. |
@@ -150,6 +150,8 @@ wn project rm wn                     # unregister (files untouched)
 Inside a project with no flags, nothing changes.
 
 **Global scope.** There is no global current task, so a command that would default to the current task fails with `no project in scope; pass <project>:<id> or -p <project>`. `wn list -g` (or `wn list` outside any project) lists items from all registered projects, with ids shown qualified (`proj:id`). By default the output is grouped by project under `--- proj ---` headers; use `--no-group` for a flat list, or `--group status|tags|project` to choose the grouping (`--group project` requires global scope). With `--json`, each item carries a `project` field and a qualified `id`. Projects whose directory has lost its `.wn` are skipped with a warning on stderr. `wn next -g` (or `wn next` outside any project) picks the next undone item across all registered projects (dependency order, `--tag` honoured), prints its qualified id, and sets it as current in its own project; `--claim` works too.
+
+**Capturing from anywhere.** `wn add` run outside any project (or with `-g`) writes to the *default project*, named by the `default_project` setting. When `default_project` is unset, the first such `wn add` bootstraps an ordinary project called `inbox` in the wn config dir (`$WN_CONFIG_DIR/inbox`, default `~/.config/wn/inbox`), registers it, sets `default_project: inbox`, and prints a notice on stderr. Output ids are qualified (`added entry inbox:abc123`) whenever the item lands outside the project you are in. If the default project is not registered or its path is missing, `wn add` fails with a message naming the fix (`wn settings set default_project <name>`) rather than creating anything; `-p <name>` always overrides. `default_project` is read only from user-level settings (a project's `.wn/settings.json` never affects it).
 
 **Multi-id commands** (`rm`, `depend add/rm`) require all ids to be in the same project, otherwise: `items are in different projects`. An omitted `--wid` means the current task of the project in scope (cwd or `-p`) and must be in the same project as the other ids. `wn rm` with several ids checks that all exist before deleting any.
 
@@ -272,6 +274,7 @@ Missing files are silently skipped. Use `wn settings show` to see the merged eff
 |-----|-------------|
 | `sort` | Default sort order for `wn list`, `wn pick`, and interactive lists. See [Sort order](#sort-order). |
 | `picker` | Interactive picker: `"fzf"` (always use fzf), `"numbered"` (always use numbered list), or omit for auto-detect (fzf if in PATH). Overridden by `--picker` flag or `WN_PICKER` env var. |
+| `default_project` | Name of the registered project that receives `wn add` when no project is in scope (user-level settings only; auto-set to `inbox` on first global add). |
 | `verify` | Shell command to run for `wn verify` (e.g. `"make all"`, `"npm test"`). Set at project level for project-specific build/test commands. |
 | `next.tag` | Only consider items with this tag when selecting the next item (`wn next`, `wn worktree --next`, `wn do --next/--loop`). Overridden by `--tag` flag. |
 | `worktree.base` | Base directory for git worktrees. Default: parent of the main worktree. |

@@ -182,18 +182,6 @@ func TestProjectFlagAdd(t *testing.T) {
 	}
 }
 
-func TestAddOutsideProjectErrors(t *testing.T) {
-	setupTwoProjects(t)
-	cwd, _ := os.Getwd()
-	_, err := runCmdErr(t, []string{"add", "-m", "x"})
-	if !errors.Is(err, wn.ErrNoProjectInScope) {
-		t.Errorf("err = %v", err)
-	}
-	if _, serr := os.Stat(filepath.Join(cwd, ".wn")); serr == nil {
-		t.Error(".wn created in cwd")
-	}
-}
-
 func TestGlobalFlagInsideProject(t *testing.T) {
 	aDir, _ := setupTwoProjects(t)
 	t.Chdir(aDir)
