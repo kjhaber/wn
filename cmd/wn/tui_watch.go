@@ -1,10 +1,13 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/fsnotify/fsnotify"
+	"github.com/kjhaber/wn/internal/wn"
 )
 
 const tuiRefreshInterval = 10 * time.Second
@@ -13,17 +16,52 @@ const tuiRefreshInterval = 10 * time.Second
 // when filesystem watching is unavailable).
 type tuiWatchMsg struct{}
 
-// tuiStartWatcher starts a filesystem watcher on itemsDir and returns a channel
-// that receives a signal whenever any file in that directory changes.  Events
-// are coalesced so at most one signal is buffered at a time.  Returns nil if
-// fsnotify cannot be initialised (e.g. the directory does not exist), in which
-// case the caller should fall back to periodic polling.
-func tuiStartWatcher(itemsDir string) <-chan struct{} {
+// tuiWatchDirs returns the items dirs to watch: homeRoot's (if it has one)
+// plus every available registered project's, deduplicated by SameRoot.
+func tuiWatchDirs(homeRoot string, reg *wn.Registry) []string {
+	var roots []string
+	add := func(root string) {
+		for _, r := range roots {
+			if wn.SameRoot(r, root) {
+				return
+			}
+		}
+		roots = append(roots, root)
+	}
+	if homeRoot != "" {
+		if info, err := os.Stat(filepath.Join(homeRoot, ".wn", "items")); err == nil && info.IsDir() {
+			add(homeRoot)
+		}
+	}
+	for _, ps := range reg.List() {
+		if ps.Status == "ok" {
+			add(ps.Path)
+		}
+	}
+	dirs := make([]string, len(roots))
+	for i, r := range roots {
+		dirs[i] = filepath.Join(r, ".wn", "items")
+	}
+	return dirs
+}
+
+// tuiStartWatcher starts one filesystem watcher over dirs and returns a channel
+// that receives a signal whenever any file in any of them changes.  Events are
+// coalesced so at most one signal is buffered at a time.  Returns nil if no
+// directory could be watched, in which case the caller should fall back to
+// periodic polling.
+func tuiStartWatcher(dirs ...string) <-chan struct{} {
 	fw, err := fsnotify.NewWatcher()
 	if err != nil {
 		return nil
 	}
-	if err := fw.Add(itemsDir); err != nil {
+	added := 0
+	for _, d := range dirs {
+		if fw.Add(d) == nil {
+			added++
+		}
+	}
+	if added == 0 {
 		_ = fw.Close()
 		return nil
 	}

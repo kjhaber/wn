@@ -574,7 +574,7 @@ func TestHandleKey_QuestionMark_TogglesHelp(t *testing.T) {
 
 func TestTUIHelpContent_ContainsAllShortcuts(t *testing.T) {
 	content := tuiHelpContent()
-	shortcuts := []string{"a", "e", "x", "u", "-", "D", "r", ">", "/", "#", "f", "g", "q"}
+	shortcuts := []string{"a", "e", "x", "u", "-", "D", "r", ">", "/", "#", "f", "g", "p", "q"}
 	for _, s := range shortcuts {
 		if !strings.Contains(content, "["+s+"]") {
 			t.Errorf("help content missing shortcut [%s]", s)
@@ -1094,7 +1094,7 @@ func TestLoadTUIState_RestoresState(t *testing.T) {
 		collapsedGroups: map[string]bool{"3": true},
 	}
 	saveTUIState(root, m)
-	state := loadTUIState(root)
+	state := loadTUIState(root, false)
 	if state.StatusFilter != tuiFilterDone {
 		t.Errorf("expected StatusFilter=%q, got %q", tuiFilterDone, state.StatusFilter)
 	}
@@ -1108,7 +1108,7 @@ func TestLoadTUIState_RestoresState(t *testing.T) {
 
 func TestLoadTUIState_MissingFile_ReturnsDefaults(t *testing.T) {
 	root := t.TempDir()
-	state := loadTUIState(root)
+	state := loadTUIState(root, false)
 	if state.StatusFilter != tuiFilterActive {
 		t.Errorf("expected default StatusFilter=%q, got %q", tuiFilterActive, state.StatusFilter)
 	}

@@ -61,6 +61,9 @@ const (
 	tuiGroupModeNone   = "none"   // flat list, no group headers
 )
 
+// tuiGroupModeProject groups by owning project; only available in global scope.
+const tuiGroupModeProject = "project"
+
 // tuiListRow is one rendered row in the list pane: either a group header or an item.
 type tuiListRow struct {
 	header   string // non-empty → group header row (item is nil)
@@ -77,28 +80,50 @@ type tuiState struct {
 
 const tuiStateFile = "tui-state.json"
 
-// loadTUIState reads saved TUI state from .wn/tui-state.json.
-// Returns defaults if the file is missing or invalid.
-func loadTUIState(root string) tuiState {
-	path := filepath.Join(root, ".wn", tuiStateFile)
+// tuiStatePath returns where TUI state is persisted: <ConfigDir>/tui-state.json
+// for global scope (root == ""), otherwise <root>/.wn/tui-state.json.
+func tuiStatePath(root string) (string, error) {
+	if root == "" {
+		dir, err := wn.ConfigDir()
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(dir, tuiStateFile), nil
+	}
+	return filepath.Join(root, ".wn", tuiStateFile), nil
+}
+
+// loadTUIState reads saved TUI state (see tuiStatePath). Returns defaults if
+// the file is missing or invalid. In project scope a saved "project" group mode
+// is normalized to "status".
+func loadTUIState(root string, global bool) tuiState {
+	defMode := tuiGroupModeStatus
+	if global {
+		defMode = tuiGroupModeProject
+	}
+	def := tuiState{StatusFilter: tuiFilterActive, GroupMode: defMode}
+	path, err := tuiStatePath(root)
+	if err != nil {
+		return def
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return tuiState{StatusFilter: tuiFilterActive, GroupMode: tuiGroupModeStatus}
+		return def
 	}
 	var s tuiState
 	if err := json.Unmarshal(data, &s); err != nil {
-		return tuiState{StatusFilter: tuiFilterActive, GroupMode: tuiGroupModeStatus}
+		return def
 	}
 	if s.StatusFilter == "" {
 		s.StatusFilter = tuiFilterActive
 	}
-	if s.GroupMode == "" {
-		s.GroupMode = tuiGroupModeStatus
+	if s.GroupMode == "" || (!global && s.GroupMode == tuiGroupModeProject) {
+		s.GroupMode = defMode
 	}
 	return s
 }
 
-// saveTUIState writes the current TUI state to .wn/tui-state.json.
+// saveTUIState writes the current TUI state (see tuiStatePath).
 func saveTUIState(root string, m tuiModel) {
 	collapsed := make([]string, 0, len(m.collapsedGroups))
 	for k := range m.collapsedGroups {
@@ -114,8 +139,46 @@ func saveTUIState(root string, m tuiModel) {
 	if err != nil {
 		return
 	}
-	path := filepath.Join(root, ".wn", tuiStateFile)
+	path, err := tuiStatePath(root)
+	if err != nil {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(path), 0o755)
 	_ = os.WriteFile(path, data, 0o644)
+}
+
+// nextGroupMode returns the group mode after cur in the `g` cycle.
+func nextGroupMode(cur string, global bool) string {
+	switch cur {
+	case tuiGroupModeProject:
+		return tuiGroupModeStatus
+	case "", tuiGroupModeStatus:
+		return tuiGroupModeTags
+	case tuiGroupModeTags:
+		return tuiGroupModeNone
+	default:
+		if global {
+			return tuiGroupModeProject
+		}
+		return tuiGroupModeStatus
+	}
+}
+
+// defaultGroupMode is the scope's default group mode.
+func (m tuiModel) defaultGroupMode() string {
+	if m.global {
+		return tuiGroupModeProject
+	}
+	return tuiGroupModeStatus
+}
+
+// isCurrent reports whether it is the active work item of its project.
+func (m tuiModel) isCurrent(it *wn.Item) bool {
+	if !m.global {
+		return it.ID == m.currentID
+	}
+	_, bare, _ := wn.SplitQualifiedID(it.ID)
+	return bare != "" && m.currentIDs[wn.ItemProject(it)] == bare
 }
 
 type tuiModel struct {
@@ -146,6 +209,20 @@ type tuiModel struct {
 
 	showHelp bool
 
+	global       bool              // global scope: store is a MultiStore over registered projects
+	multi        *wn.MultiStore    // non-nil in global scope
+	homeRoot     string            // project containing cwd (may be "" in global scope)
+	projectName  string            // registry name of root in project scope, or ""
+	currentIDs   map[string]string // per-project current (bare) ids in global scope
+	projectWidth int               // widest project name, for row prefixes
+
+	scopeGen       int    // incremented on scope toggle; stale loads are ignored
+	lastSkippedMsg string // last skipped-project message shown
+
+	choosing       bool   // global scope: add-project chooser is open
+	chooseIdx      int    // index into multi.Projects() while choosing
+	lastAddProject string // project last added to via the chooser
+
 	watchCh <-chan struct{} // non-nil when fsnotify watcher is active; nil falls back to polling
 
 	msg string
@@ -171,7 +248,6 @@ func newTUI(store wn.Store, root string, settings wn.Settings, currentID string,
 			}
 		}
 	}
-	itemsDir := filepath.Join(root, ".wn", "items")
 	return tuiModel{
 		store:           store,
 		root:            root,
@@ -180,8 +256,21 @@ func newTUI(store wn.Store, root string, settings wn.Settings, currentID string,
 		statusFilter:    statusFilter,
 		groupMode:       groupMode,
 		collapsedGroups: collapsedGroups,
-		watchCh:         tuiStartWatcher(itemsDir),
 	}
+}
+
+// newGlobalTUI builds a model over all registered projects. The group mode
+// defaults to "project".
+func newGlobalTUI(multi *wn.MultiStore, homeRoot string, settings wn.Settings, state tuiState) tuiModel {
+	m := newTUI(multi, "", settings, "", state)
+	if state.GroupMode == "" {
+		m.groupMode = tuiGroupModeProject
+	}
+	m.global = true
+	m.multi = multi
+	m.homeRoot = homeRoot
+	m.loadGlobalMeta()
+	return m
 }
 
 func (m tuiModel) Init() tea.Cmd {
@@ -189,13 +278,18 @@ func (m tuiModel) Init() tea.Cmd {
 }
 
 func (m tuiModel) cmdLoad() tea.Cmd {
+	gen := m.scopeGen
 	return func() tea.Msg {
 		items, err := m.store.List()
 		if err != nil {
 			return tuiErrMsg{err}
 		}
+		var skipped []string
+		if m.multi != nil {
+			skipped = m.multi.Skipped()
+		}
 		spec := wn.SortSpecFromSettings(m.settings)
-		return tuiLoadedMsg(wn.ApplySort(items, spec))
+		return tuiLoadedMsg{items: wn.ApplySort(items, spec), skipped: skipped, gen: gen}
 	}
 }
 
@@ -256,6 +350,10 @@ func tuiFilteredSortedItems(allItems []*wn.Item, blockedSet map[string]bool, fil
 		mode = tuiGroupModeStatus
 	}
 	switch mode {
+	case tuiGroupModeProject:
+		sort.SliceStable(out, func(i, j int) bool {
+			return wn.ItemProject(out[i]) < wn.ItemProject(out[j])
+		})
 	case tuiGroupModeStatus:
 		sort.SliceStable(out, func(i, j int) bool {
 			gi := tuiGroupKey(out[i], blockedSet[out[i].ID], now)
@@ -352,6 +450,10 @@ func tuiBuildRows(items []*wn.Item, groupMode string, collapsedGroups map[string
 			g := tuiGroupKey(it, blockedSet[it.ID], now)
 			key = strconv.Itoa(g)
 			label = tuiGroupLabel(g)
+		case tuiGroupModeProject:
+			p := wn.ItemProject(it)
+			key = "project:" + p
+			label = p
 		default: // tuiGroupModeTags
 			if len(it.Tags) == 0 {
 				key = ""
@@ -542,26 +644,53 @@ func newTUICmd() *cobra.Command {
 }
 
 func runTUI(cmd *cobra.Command, args []string, flags *tuiFlags) error {
-	root, err := tuiRoot()
+	sc, err := newScopeCtx()
 	if err != nil {
 		return err
 	}
-	store, err := wn.NewFileStore(root)
-	if err != nil {
-		return err
-	}
-	settings, _ := wn.ReadSettingsInRoot(root)
-	meta, _ := wn.ReadMeta(root)
+	homeRoot, _ := wn.FindRootForCLI()
+	reg, _ := wn.LoadRegistry()
+	global := sc.Multi != nil
 	var state tuiState
 	if flags.resetState {
 		state = tuiState{StatusFilter: tuiFilterActive, GroupMode: tuiGroupModeStatus}
+		if global {
+			state.GroupMode = tuiGroupModeProject
+		}
 	} else {
-		state = loadTUIState(root)
+		state = loadTUIState(sc.Root, global)
 	}
-	m := newTUI(store, root, settings, meta.CurrentID, state)
+	var m tuiModel
+	if global {
+		m = newGlobalTUI(sc.Multi, homeRoot, sc.Settings, state)
+	} else {
+		meta, _ := wn.ReadMeta(sc.Root)
+		m = newTUI(sc.Store, sc.Root, sc.Settings, meta.CurrentID, state)
+		m.homeRoot = homeRoot
+		if reg != nil {
+			for _, ps := range reg.List() {
+				if wn.SameRoot(ps.Path, sc.Root) {
+					m.projectName = ps.Name
+					break
+				}
+			}
+		}
+	}
+	if reg == nil {
+		reg = &wn.Registry{Projects: map[string]wn.RegistryEntry{}}
+	}
+	m.watchCh = tuiStartWatcher(tuiWatchDirs(homeRoot, reg)...)
+	// Warnings on stderr would corrupt the alt-screen; the TUI surfaces skips itself.
+	if m.multi != nil {
+		m.multi.SetWarn(nil)
+	}
 	finalModel, err := tea.NewProgram(m, tea.WithAltScreen()).Run()
 	if finalM, ok := finalModel.(tuiModel); ok {
-		saveTUIState(root, finalM)
+		if finalM.global {
+			saveTUIState("", finalM)
+		} else {
+			saveTUIState(finalM.root, finalM)
+		}
 	}
 	return err
 }

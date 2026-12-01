@@ -285,10 +285,11 @@ func newNextCmd() *cobra.Command {
 }
 
 func runNext(cmd *cobra.Command, args []string, flags *nextFlags) error {
-	cc, err := newCmdCtx("")
+	sc, err := newScopeCtx()
 	if err != nil {
 		return err
 	}
+	cc := sc.cmdCtx
 	next, err := wn.NextUndoneItem(cc.Store, flags.tag)
 	if err != nil {
 		return err
@@ -297,8 +298,16 @@ func runNext(cmd *cobra.Command, args []string, flags *nextFlags) error {
 		fmt.Println("No next task.")
 		return nil
 	}
-	if err := wn.WithMetaLock(cc.Root, func(m wn.Meta) (wn.Meta, error) {
-		m.CurrentID = next.ID
+	metaRoot, bareID := cc.Root, next.ID
+	if sc.Multi != nil {
+		root, _, bare, err := sc.Multi.RootFor(next.ID)
+		if err != nil {
+			return err
+		}
+		metaRoot, bareID = root, bare
+	}
+	if err := wn.WithMetaLock(metaRoot, func(m wn.Meta) (wn.Meta, error) {
+		m.CurrentID = bareID
 		return m, nil
 	}); err != nil {
 		return err
@@ -511,6 +520,7 @@ type listFlags struct {
 	offset      int
 	jsonOutput  bool
 	group       string
+	noGroup     bool
 }
 
 func newListCmd() *cobra.Command {
@@ -534,15 +544,17 @@ func newListCmd() *cobra.Command {
 	cmd.Flags().IntVar(&flags.limit, "limit", 0, "Return at most N items (0 = no limit)")
 	cmd.Flags().IntVar(&flags.offset, "offset", 0, "Skip first N items")
 	cmd.Flags().BoolVar(&flags.jsonOutput, "json", false, "Output as JSON (same format as export: version, exported_at, items with all attributes)")
-	cmd.Flags().StringVar(&flags.group, "group", "", "Group items by key: tags, status")
+	cmd.Flags().StringVar(&flags.group, "group", "", "Group items by key: tags, status, project (global scope only)")
+	cmd.Flags().BoolVar(&flags.noGroup, "no-group", false, "Disable default grouping (global scope groups by project)")
 	return cmd
 }
 
 func runList(cmd *cobra.Command, args []string, flags *listFlags) error {
-	cc, err := newCmdCtx("")
+	sc, err := newScopeCtx()
 	if err != nil {
 		return err
 	}
+	cc := sc.cmdCtx
 	if len(args) > 0 && strings.HasPrefix(args[0], "@") {
 		viewName := args[0][1:]
 		viewArgs, err := wn.ResolveView(cc.Settings, viewName)
@@ -619,18 +631,30 @@ func runList(cmd *cobra.Command, args []string, flags *listFlags) error {
 			}
 		}
 	}
-	if flags.group != "" {
-		switch flags.group {
+	if flags.group != "" && flags.noGroup {
+		return fmt.Errorf("--group and --no-group cannot be used together")
+	}
+	group := flags.group
+	if group != "" {
+		switch group {
 		case "tags", "status":
+		case "project":
+			if sc.Multi == nil {
+				return fmt.Errorf("--group project requires global scope (-g)")
+			}
 		default:
-			return fmt.Errorf("invalid --group key %q (use: tags, status)", flags.group)
+			return fmt.Errorf("invalid --group key %q (use: tags, status, project)", group)
 		}
 		if flags.jsonOutput {
 			return fmt.Errorf("--group and --json are incompatible")
 		}
+	} else if sc.Multi != nil && !flags.noGroup && !flags.jsonOutput {
+		group = "project"
+	}
+	if group != "" {
 		now := time.Now().UTC()
-		ordered = applyGroupSort(ordered, flags.group, now, blockedSet)
-		printGroupedList(ordered, flags.group, now, blockedSet)
+		ordered = applyGroupSort(ordered, group, now, blockedSet)
+		printGroupedList(ordered, group, now, blockedSet)
 		return nil
 	}
 	if flags.jsonOutput {
@@ -639,6 +663,7 @@ func runList(cmd *cobra.Command, args []string, flags *listFlags) error {
 	now := time.Now().UTC()
 	const listStatusWidth = 7
 	const listDescWidth = 51
+	idWidth := idColWidth(ordered)
 	for _, it := range ordered {
 		status := itemListStatus(it, now, blockedSet[it.ID])
 		desc := wn.FirstLine(it.Description)
@@ -646,13 +671,32 @@ func runList(cmd *cobra.Command, args []string, flags *listFlags) error {
 			desc = desc[:listDescWidth-3] + "..."
 		}
 		tagsStr := formatTags(it.Tags)
-		fmt.Printf("  %-6s  %-*s  %-*s  %s\n", it.ID, listStatusWidth, status, listDescWidth, desc, tagsStr)
+		fmt.Printf("  %-*s  %-*s  %-*s  %s\n", idWidth, it.ID, listStatusWidth, status, listDescWidth, desc, tagsStr)
 	}
 	return nil
 }
 
+// idColWidth returns the id column width: 6, or the longest id if longer
+// (qualified ids in global scope).
+func idColWidth(items []*wn.Item) int {
+	w := 6
+	for _, it := range items {
+		if len(it.ID) > w {
+			w = len(it.ID)
+		}
+	}
+	return w
+}
+
 func applyGroupSort(items []*wn.Item, by string, now time.Time, blockedSet map[string]bool) []*wn.Item {
 	switch by {
+	case "project":
+		result := make([]*wn.Item, len(items))
+		copy(result, items)
+		sort.SliceStable(result, func(i, j int) bool {
+			return wn.ItemProject(result[i]) < wn.ItemProject(result[j])
+		})
+		return result
 	case "tags":
 		spec, _ := wn.ParseSortSpec("tags")
 		return wn.ApplySort(items, spec)
@@ -674,6 +718,8 @@ func applyGroupSort(items []*wn.Item, by string, now time.Time, blockedSet map[s
 
 func itemGroupKey(it *wn.Item, by string, now time.Time, blockedSet map[string]bool) string {
 	switch by {
+	case "project":
+		return wn.ItemProject(it)
 	case "tags":
 		if len(it.Tags) == 0 {
 			return ""
@@ -697,7 +743,7 @@ func itemGroupHeader(key, by string) string {
 			parts = append(parts, "#"+t)
 		}
 		return "--- " + strings.Join(parts, " ") + " ---"
-	case "status":
+	case "status", "project":
 		return "--- " + key + " ---"
 	}
 	return "--- " + key + " ---"
@@ -706,6 +752,7 @@ func itemGroupHeader(key, by string) string {
 func printGroupedList(items []*wn.Item, by string, now time.Time, blockedSet map[string]bool) {
 	const listStatusWidth = 7
 	const listDescWidth = 51
+	idWidth := idColWidth(items)
 	var currentGroup *string
 	for _, it := range items {
 		key := itemGroupKey(it, by, now, blockedSet)
@@ -719,7 +766,7 @@ func printGroupedList(items []*wn.Item, by string, now time.Time, blockedSet map
 			desc = desc[:listDescWidth-3] + "..."
 		}
 		tagsStr := formatTags(it.Tags)
-		fmt.Printf("  %-6s  %-*s  %-*s  %s\n", it.ID, listStatusWidth, status, listDescWidth, desc, tagsStr)
+		fmt.Printf("  %-*s  %-*s  %-*s  %s\n", idWidth, it.ID, listStatusWidth, status, listDescWidth, desc, tagsStr)
 	}
 }
 

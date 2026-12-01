@@ -52,7 +52,7 @@ wn done abc123 -m "Completed in git commit ca1f722"
 | `wn project rm <name>` | Unregister a project (its files are untouched) |
 | `wn project list [--json]` | List registered projects with name, path, and status |
 | `wn summary` | Show a summary dashboard: aggregate counts by status and by tag. Useful for a quick project health check without scrolling through all items. |
-| `wn list [@view]` | List items (default: undone; dependency order). Status column: undone, blocked, claimed, review, prompt, done, closed, suspend. Use `--review-ready`/`--rr` to list only review items; `--done`, `--all`, `--tag x`, `--json` for machine-readable output; `--sort 'updated:desc,priority,tags'` to sort; `--limit N` and optional `--offset N` for a bounded window; `--group tags` or `--group status` to display items in labeled sections. Pass `@name` to apply a named view from `settings.json` (e.g. `wn list @agent`). |
+| `wn list [@view]` | List items (default: undone; dependency order). Status column: undone, blocked, claimed, review, prompt, done, closed, suspend. Use `--review-ready`/`--rr` to list only review items; `--done`, `--all`, `--tag x`, `--json` for machine-readable output; `--sort 'updated:desc,priority,tags'` to sort; `--limit N` and optional `--offset N` for a bounded window; `--group tags`, `--group status` or (global scope) `--group project` to display items in labeled sections; `--no-group` disables the default per-project grouping in global scope. Pass `@name` to apply a named view from `settings.json` (e.g. `wn list @agent`). |
 | `wn show [id]` | Show a work item (human-readable by default; `--json` for machine-readable; `--plain` for description text only, suitable for pasting into an agent). Omit id for current task. Control fields with `--fields title,body,status,deps,notes,log` or `--all`. |
 | `wn depend add --on <id> [--wid <id>]` | Add dependency (rejects cycles). Omit `--wid` for current task. Use `-i` to pick the depended-on item. |
 | `wn depend rm --on <id> [--wid <id>]` | Remove dependency. Omit `--wid` for current task. Use `-i` to pick which dependency to remove. |
@@ -149,7 +149,7 @@ wn project rm wn                     # unregister (files untouched)
 
 Inside a project with no flags, nothing changes.
 
-**Global scope.** There is no global current task, so a command that would default to the current task fails with `no project in scope; pass <project>:<id> or -p <project>`. Global scope currently only resolves a single item by id: `wn list`, `wn next` and `wn tui` outside a project (or with `-g`) fail with that same error. Aggregated list/next/TUI views across projects are planned but not yet available; use `-p NAME` with them meanwhile.
+**Global scope.** There is no global current task, so a command that would default to the current task fails with `no project in scope; pass <project>:<id> or -p <project>`. `wn list -g` (or `wn list` outside any project) lists items from all registered projects, with ids shown qualified (`proj:id`). By default the output is grouped by project under `--- proj ---` headers; use `--no-group` for a flat list, or `--group status|tags|project` to choose the grouping (`--group project` requires global scope). With `--json`, each item carries a `project` field and a qualified `id`. Projects whose directory has lost its `.wn` are skipped with a warning on stderr. `wn next -g` (or `wn next` outside any project) picks the next undone item across all registered projects (dependency order, `--tag` honoured), prints its qualified id, and sets it as current in its own project; `--claim` works too.
 
 **Multi-id commands** (`rm`, `depend add/rm`) require all ids to be in the same project, otherwise: `items are in different projects`. An omitted `--wid` means the current task of the project in scope (cwd or `-p`) and must be in the same project as the other ids. `wn rm` with several ids checks that all exist before deleting any.
 
@@ -160,7 +160,7 @@ wn launch tmux-claude wn:abc123
 wn do wn:abc123
 ```
 
-`wn tui -p NAME` opens the TUI for that project.
+**Global TUI.** `wn tui` opens the TUI for the project you are in; run it outside any project, or with `-g`, to see all registered projects at once, and use `wn tui -p NAME` for a specific project. Press `p` inside the TUI to toggle between the current project and global scope. In global scope items are grouped by project (`g` cycles project, status, tags, none), ids are shown qualified, and each project has its own current item, marked with a star. Actions (`enter` to set current, `e` edit, `x` done, `>` launch, etc.) act on the selected item's own project, and `>` runs the launch command in that item's project directory. `a` (add) first shows a chooser line, `add to: <name>`; use left/right (or `h`/`l`) to pick a project, `enter` to confirm and `esc` to cancel. The chooser defaults to the project you last added to, else the project you started in, else the first registered project. Global TUI state (group mode, filters) is stored in the wn config dir (`$WN_CONFIG_DIR`, default `~/.config/wn`) as `tui-state.json`.
 
 ## Shell completion
 
@@ -428,6 +428,7 @@ When no sort preference is set, `wn list` uses dependency order (topological) fo
 
 - `--group tags` — groups by tag set. Items with the same tags appear together; items with no tags are collected under `(no tags)`. Example header: `--- #agent ---`, `--- #agent #backend ---`, `--- (no tags) ---`.
 - `--group status` — groups by computed status (e.g. `--- undone ---`, `--- blocked ---`, `--- done ---`).
+- `--group project` — global scope only: groups by project (`--- proj ---`); this is the default for `wn list -g`. Use `--no-group` to turn it off.
 
 `--group` is incompatible with `--json`. Example: `wn list --all --group status`.
 

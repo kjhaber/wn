@@ -33,17 +33,26 @@ type ProjectStatus struct {
 	Status string `json:"status"`
 }
 
-// RegistryPath returns the path to projects.json.
-// If WN_CONFIG_DIR is set, it is used instead of the OS config dir.
-func RegistryPath() (string, error) {
+// ConfigDir returns the user-level wn config directory: WN_CONFIG_DIR if set,
+// otherwise <UserConfigDir>/wn.
+func ConfigDir() (string, error) {
 	if dir := os.Getenv("WN_CONFIG_DIR"); dir != "" {
-		return filepath.Join(dir, "projects.json"), nil
+		return dir, nil
 	}
 	configDir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(configDir, "wn", "projects.json"), nil
+	return filepath.Join(configDir, "wn"), nil
+}
+
+// RegistryPath returns the path to projects.json (see ConfigDir).
+func RegistryPath() (string, error) {
+	dir, err := ConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "projects.json"), nil
 }
 
 // LoadRegistry reads the registry. A missing file yields an empty registry.

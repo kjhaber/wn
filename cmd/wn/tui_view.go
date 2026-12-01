@@ -18,6 +18,8 @@ type tuiHeaderLayout struct {
 	filterMode   bool
 	rightItemID  string
 	showCurrent  bool
+	global       bool   // global scope: default group mode is project
+	scopeBadge   string // e.g. "[all:2]" or "[name]"; empty for none
 }
 
 // tuiVisibleListRow is one row in the list viewport after scrolling (View applies lipgloss).
@@ -29,11 +31,12 @@ type tuiVisibleListRow struct {
 
 // tuiFooterLayout selects which footer line View renders.
 type tuiFooterLayout struct {
-	kind       string // "error", "filter", "msg", "hints", "help_hints"
+	kind       string // "error", "filter", "choose", "msg", "hints", "help_hints"
 	err        error
 	filterText string
 	msg        string
 	showHelp   bool
+	chosen     string // "choose" kind: highlighted project name
 }
 
 // tuiViewLayout is the full frame layout for one View() call (pure data + lipgloss-free strings).
@@ -52,10 +55,16 @@ func tuiComputeHeaderLayout(m tuiModel) tuiHeaderLayout {
 		groupMode:    m.groupMode,
 		filterText:   m.filterText,
 		filterMode:   m.filterMode,
+		global:       m.global,
+	}
+	if m.global {
+		h.scopeBadge = fmt.Sprintf("[all:%d]", len(m.multi.Projects()))
+	} else if m.projectName != "" {
+		h.scopeBadge = "[" + m.projectName + "]"
 	}
 	if it != nil {
 		h.rightItemID = it.ID
-		h.showCurrent = it.ID == m.currentID
+		h.showCurrent = m.isCurrent(it)
 	}
 	return h
 }
@@ -63,6 +72,13 @@ func tuiComputeHeaderLayout(m tuiModel) tuiHeaderLayout {
 func tuiComputeFooterLayout(m tuiModel) tuiFooterLayout {
 	if m.err != nil {
 		return tuiFooterLayout{kind: "error", err: m.err}
+	}
+	if m.choosing && m.multi != nil {
+		if ps := m.multi.Projects(); m.chooseIdx >= 0 && m.chooseIdx < len(ps) {
+			name := ps[m.chooseIdx]
+			return tuiFooterLayout{kind: "choose", chosen: name,
+				msg: "add to: " + name + "  (←/→ choose, enter confirm, esc cancel)"}
+		}
 	}
 	if m.filterMode {
 		return tuiFooterLayout{kind: "filter", filterText: m.filterText}
@@ -105,6 +121,9 @@ func tuiComputeViewLayout(m tuiModel) tuiViewLayout {
 
 func tuiRenderHeader(h tuiHeaderLayout, vpWidth int) string {
 	leftHdr := fmt.Sprintf(" Items (%d)", h.itemCount)
+	if h.scopeBadge != "" {
+		leftHdr += " " + styleGroupBadge.Render(h.scopeBadge)
+	}
 	switch h.statusFilter {
 	case tuiFilterActive:
 		leftHdr += " " + styleFilterActive.Render("[active]")
@@ -114,6 +133,10 @@ func tuiRenderHeader(h tuiHeaderLayout, vpWidth int) string {
 		leftHdr += " " + styleFilterDone.Render("[done]")
 	}
 	switch h.groupMode {
+	case tuiGroupModeStatus:
+		if h.global {
+			leftHdr += " " + styleGroupBadge.Render("[group:status]")
+		}
 	case tuiGroupModeTags:
 		leftHdr += " " + styleGroupBadge.Render("[group:tags]")
 	case tuiGroupModeNone:
@@ -154,7 +177,7 @@ func tuiRenderItemRow(m tuiModel, it *wn.Item, selected bool, now time.Time) str
 	}
 
 	star := " "
-	if it.ID == m.currentID {
+	if m.isCurrent(it) {
 		star = styleCurrent.Render("★")
 	}
 
@@ -178,6 +201,11 @@ func tuiRenderItemRow(m tuiModel, it *wn.Item, selected bool, now time.Time) str
 	desc := wn.FirstLine(it.Description)
 	tagLen := lipgloss.Width(tagPart)
 	available := tuiLeftWidth - 6 - tagLen
+	prefix := ""
+	if m.global && m.groupMode != tuiGroupModeProject {
+		prefix = fmt.Sprintf("%-*s ", m.projectWidth, wn.ItemProject(it))
+		available -= len([]rune(prefix))
+	}
 	if available < 3 {
 		available = 3
 	}
@@ -186,7 +214,7 @@ func tuiRenderItemRow(m tuiModel, it *wn.Item, selected bool, now time.Time) str
 		desc = string(runes[:available-1]) + "…"
 	}
 
-	line := cursor + star + indicator + " " + desc + tagPart
+	line := cursor + star + indicator + " " + prefix + desc + tagPart
 	switch {
 	case selected:
 		return styleCursor.Width(tuiLeftWidth).Render(line)
@@ -220,6 +248,9 @@ func tuiRenderFooter(fl tuiFooterLayout) string {
 		return styleErrMsg.Render(" error: " + fl.err.Error())
 	case "filter":
 		return styleFooter.Render(fmt.Sprintf(" filter: /%s_  (Enter to confirm, Esc to cancel)", fl.filterText))
+	case "choose":
+		return styleFooter.Render(" add to: ") + styleKey.Render(fl.chosen) +
+			styleFooter.Render("  (←/→ choose, enter confirm, esc cancel)")
 	case "msg":
 		return styleFooter.Render(" " + fl.msg)
 	default:
@@ -289,7 +320,8 @@ func tuiHelpContent() string {
 	b.WriteString("  [↑/k]  move up             [↓/j]  move down\n")
 	b.WriteString("  [PgUp/PgDn]  scroll detail pane\n")
 	b.WriteString("\nGrouping:\n")
-	b.WriteString("  [g]  cycle group mode (status → tags → none)\n")
+	b.WriteString("  [g]  cycle group mode (project → status → tags → none in all-projects view)\n")
+	b.WriteString("  [p]  toggle project / all projects\n")
 	b.WriteString("  [Space]  collapse/expand group\n")
 	b.WriteString("\n  [?]  toggle this help     [q]  quit\n")
 	return b.String()

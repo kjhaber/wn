@@ -351,3 +351,14 @@ func TestImportAppend_SameIDOverwrites(t *testing.T) {
 		t.Errorf("description = %q, want new text", got.Description)
 	}
 }
+
+func TestItemToExportItemProject(t *testing.T) {
+	q := ItemToExportItem(&Item{ID: "a:abc123"})
+	if q.Project != "a" {
+		t.Errorf("Project = %q, want a", q.Project)
+	}
+	b, _ := json.Marshal(ItemToExportItem(&Item{ID: "abc123"}))
+	if bytes.Contains(b, []byte(`"project"`)) {
+		t.Errorf("unqualified item JSON has project: %s", b)
+	}
+}

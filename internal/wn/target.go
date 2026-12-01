@@ -10,6 +10,10 @@ import (
 // ErrNoProjectInScope is returned when no project can be determined and no id was given to search for.
 var ErrNoProjectInScope = errors.New("no project in scope; pass <project>:<id> or -p <project>")
 
+// ErrDifferentProjects is returned when items from different projects are
+// combined in an operation that requires a single project (e.g. dependencies).
+var ErrDifferentProjects = errors.New("items are in different projects")
+
 // TargetOptions are the scope flags for resolving a command's target.
 type TargetOptions struct {
 	Project string    // -p

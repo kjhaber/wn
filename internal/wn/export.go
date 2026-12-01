@@ -19,6 +19,7 @@ type ExportData struct {
 // ExportItem mirrors Item but with no omitempty so export always includes every attribute.
 type ExportItem struct {
 	ID              string     `json:"id"`
+	Project         string     `json:"project,omitempty"`
 	Description     string     `json:"description"`
 	Created         time.Time  `json:"created"`
 	Updated         time.Time  `json:"updated"`
@@ -42,6 +43,7 @@ func ItemToExportItem(it *Item) *ExportItem {
 	}
 	e := &ExportItem{
 		ID:              it.ID,
+		Project:         ItemProject(it),
 		Description:     it.Description,
 		Created:         it.Created,
 		Updated:         it.Updated,

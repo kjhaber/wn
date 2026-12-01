@@ -20,11 +20,16 @@ const (
 	tuiEditorRespond
 )
 
-type tuiLoadedMsg []*wn.Item
+type tuiLoadedMsg struct {
+	items   []*wn.Item
+	skipped []string // unavailable projects at load time (global scope)
+	gen     int      // scope generation the load was started in
+}
 type tuiEditorMsg struct {
 	action  tuiEditorAction
 	tmpFile string
 	id      string
+	project string // global add: target project name
 	err     error
 }
 type tuiErrMsg struct{ err error }
@@ -58,11 +63,23 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(m.cmdLoad(), tuiWatchCmd(m.watchCh))
 
 	case tuiLoadedMsg:
+		if msg.gen != m.scopeGen {
+			return m, nil // stale load from before a scope toggle
+		}
 		selectedID := ""
 		if it := m.selected(); it != nil {
 			selectedID = it.ID
 		}
-		m.allItems = []*wn.Item(msg)
+		m.allItems = msg.items
+		if len(msg.skipped) > 0 {
+			text := "skipped project " + strings.Join(msg.skipped, ", ") + ": missing"
+			if text != m.lastSkippedMsg || m.msg == "" {
+				m.msg = text
+			}
+			m.lastSkippedMsg = text
+		} else {
+			m.lastSkippedMsg = ""
+		}
 		m.blockedSet = wn.BlockedSet(m.allItems)
 		m.applyFilter()
 		m.restoreCursor(selectedID)
@@ -85,6 +102,9 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
+		if m.choosing {
+			return m.handleChooseKey(msg)
+		}
 		if m.filterMode {
 			return m.handleFilterKey(msg)
 		}
@@ -139,13 +159,17 @@ func (m tuiModel) handleKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
 		}
 		it := m.selected()
 		if it != nil {
-			if err := wn.WithMetaLock(m.root, func(meta wn.Meta) (wn.Meta, error) {
-				meta.CurrentID = it.ID
-				return meta, nil
-			}); err != nil {
+			root, bare, project, err := m.metaRootFor(it.ID)
+			if err == nil {
+				err = wn.WithMetaLock(root, func(meta wn.Meta) (wn.Meta, error) {
+					meta.CurrentID = bare
+					return meta, nil
+				})
+			}
+			if err != nil {
 				m.err = err
 			} else {
-				m.currentID = it.ID
+				m.setCurrent(project, bare)
 				m.msg = "current: " + it.ID
 			}
 		}
@@ -166,19 +190,18 @@ func (m tuiModel) handleKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
 		if it := m.selected(); it != nil {
 			selectedID = it.ID
 		}
-		switch m.groupMode {
-		case "", tuiGroupModeStatus:
-			m.groupMode = tuiGroupModeTags
-		case tuiGroupModeTags:
-			m.groupMode = tuiGroupModeNone
-		default:
-			m.groupMode = tuiGroupModeStatus
-		}
+		m.groupMode = nextGroupMode(m.groupMode, m.global)
 		m.applyFilter()
 		m.restoreCursor(selectedID)
 		m.refreshViewport()
 
+	case "p":
+		return m.toggleScope()
+
 	case "a":
+		if m.global {
+			return m.openChooser()
+		}
 		return m.openEditor(tuiEditorAdd, "")
 
 	case "e":
@@ -222,12 +245,15 @@ func (m tuiModel) handleKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
 			if err := m.store.Delete(id); err != nil {
 				m.err = err
 			} else {
-				_ = wn.WithMetaLock(m.root, func(meta wn.Meta) (wn.Meta, error) {
-					if meta.CurrentID == id {
-						meta.CurrentID = ""
-					}
-					return meta, nil
-				})
+				if root, bare, project, err := m.metaRootFor(id); err == nil {
+					_ = wn.WithMetaLock(root, func(meta wn.Meta) (wn.Meta, error) {
+						if meta.CurrentID == bare {
+							meta.CurrentID = ""
+						}
+						return meta, nil
+					})
+					m.clearCurrent(project, bare)
+				}
 				m.msg = "deleted: " + id
 				return m, m.cmdLoad()
 			}
@@ -265,7 +291,7 @@ func (m tuiModel) handleKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
 		m.filterMode = false
 		m.filterText = ""
 		m.statusFilter = tuiFilterActive
-		m.groupMode = tuiGroupModeStatus
+		m.groupMode = m.defaultGroupMode()
 		m.collapsedGroups = nil
 		m.showHelp = false
 		m.applyFilter()
@@ -295,7 +321,9 @@ func (m tuiModel) cmdLaunch(id string) tea.Cmd {
 		if err != nil {
 			exe = "wn"
 		}
-		cmd := exec.Command(exe, "launch", id)
+		args, dir := m.launchSpec(id)
+		cmd := exec.Command(exe, args...)
+		cmd.Dir = dir
 		err = cmd.Run()
 		return tuiLaunchMsg{id: id, err: err}
 	}
@@ -335,6 +363,10 @@ func (m tuiModel) handleFilterKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
 }
 
 func (m tuiModel) openEditor(action tuiEditorAction, id string) (tuiModel, tea.Cmd) {
+	return m.openEditorFor(action, id, "")
+}
+
+func (m tuiModel) openEditorFor(action tuiEditorAction, id, project string) (tuiModel, tea.Cmd) {
 	initial := ""
 	if action == tuiEditorEdit && id != "" {
 		if it, err := m.store.Get(id); err == nil {
@@ -362,7 +394,7 @@ func (m tuiModel) openEditor(action tuiEditorAction, id string) (tuiModel, tea.C
 	args := append(parts[1:], tmpFile)
 	cmd := exec.Command(parts[0], args...)
 	return m, tea.ExecProcess(cmd, func(execErr error) tea.Msg {
-		return tuiEditorMsg{action: action, tmpFile: tmpFile, id: id, err: execErr}
+		return tuiEditorMsg{action: action, tmpFile: tmpFile, id: id, project: project, err: execErr}
 	})
 }
 
@@ -384,6 +416,9 @@ func (m tuiModel) handleEditor(msg tuiEditorMsg) (tuiModel, tea.Cmd) {
 	}
 	switch msg.action {
 	case tuiEditorAdd:
+		if m.global {
+			return m.addInProject(msg.project, content)
+		}
 		id, err := wn.GenerateID(m.store)
 		if err != nil {
 			m.err = err
@@ -472,4 +507,148 @@ func tuiSplitArgs(s string) []string {
 		parts = append(parts, b.String())
 	}
 	return parts
+}
+
+// tuiLaunchArgs returns the CLI arguments used to launch an item (id may be qualified).
+func tuiLaunchArgs(id string) []string { return []string{"launch", id} }
+
+// launchSpec returns the launch arguments and working directory for an item.
+// In project scope the subprocess must resolve the right project regardless of
+// the TUI process cwd: registered projects get a qualified id, others run in m.root.
+func (m tuiModel) launchSpec(id string) (args []string, dir string) {
+	if m.global {
+		return tuiLaunchArgs(id), ""
+	}
+	if m.projectName != "" {
+		return tuiLaunchArgs(wn.QualifyID(m.projectName, id)), ""
+	}
+	return tuiLaunchArgs(id), m.root
+}
+
+// metaRootFor returns the root whose meta owns the item, the bare id, and the
+// project name (empty in project scope).
+func (m tuiModel) metaRootFor(id string) (root, bareID, project string, err error) {
+	if m.multi == nil {
+		return m.root, id, "", nil
+	}
+	root, project, bareID, err = m.multi.RootFor(id)
+	return root, bareID, project, err
+}
+
+func (m *tuiModel) setCurrent(project, bare string) {
+	if m.multi == nil {
+		m.currentID = bare
+		return
+	}
+	if m.currentIDs == nil {
+		m.currentIDs = map[string]string{}
+	}
+	m.currentIDs[project] = bare
+}
+
+func (m *tuiModel) clearCurrent(project, bare string) {
+	if m.multi == nil {
+		if m.currentID == bare {
+			m.currentID = ""
+		}
+		return
+	}
+	if m.currentIDs[project] == bare {
+		delete(m.currentIDs, project)
+	}
+}
+
+// openChooser opens the add-project chooser in global scope.
+func (m tuiModel) openChooser() (tuiModel, tea.Cmd) {
+	projects := m.multi.Projects()
+	if len(projects) == 0 {
+		m.msg = "no registered projects; use 'wn project add'"
+		return m, nil
+	}
+	m.chooseIdx = m.defaultChooseIdx(projects)
+	m.choosing = true
+	return m, nil
+}
+
+func (m tuiModel) defaultChooseIdx(projects []string) int {
+	if m.lastAddProject != "" {
+		for i, p := range projects {
+			if p == m.lastAddProject {
+				return i
+			}
+		}
+	}
+	if m.homeRoot != "" {
+		if reg, err := wn.LoadRegistry(); err == nil {
+			for _, ps := range reg.List() {
+				if wn.SameRoot(ps.Path, m.homeRoot) {
+					for i, p := range projects {
+						if p == ps.Name {
+							return i
+						}
+					}
+				}
+			}
+		}
+	}
+	return 0
+}
+
+func (m tuiModel) handleChooseKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
+	projects := m.multi.Projects()
+	n := len(projects)
+	switch msg.String() {
+	case "right", "l":
+		if n > 0 {
+			m.chooseIdx = (m.chooseIdx + 1) % n
+		}
+	case "left", "h":
+		if n > 0 {
+			m.chooseIdx = (m.chooseIdx + n - 1) % n
+		}
+	case "esc", "ctrl+c":
+		m.choosing = false
+		m.msg = "cancelled"
+	case "enter":
+		m.choosing = false
+		if m.chooseIdx < 0 || m.chooseIdx >= n {
+			return m, nil
+		}
+		return m.openEditorFor(tuiEditorAdd, "", projects[m.chooseIdx])
+	}
+	return m, nil
+}
+
+// addInProject creates a new item in the named project (global scope) and makes it that project's current.
+func (m tuiModel) addInProject(project, content string) (tuiModel, tea.Cmd) {
+	st, err := m.multi.StoreFor(project)
+	if err != nil {
+		m.err = err
+		return m, nil
+	}
+	id, err := wn.GenerateID(st)
+	if err != nil {
+		m.err = err
+		return m, nil
+	}
+	now := time.Now().UTC()
+	item := &wn.Item{
+		ID:          id,
+		Description: content,
+		Created:     now,
+		Updated:     now,
+		Log:         []wn.LogEntry{{At: now, Kind: "created"}},
+	}
+	if err := st.Put(item); err != nil {
+		m.err = err
+		return m, nil
+	}
+	_ = wn.WithMetaLock(st.Root(), func(meta wn.Meta) (wn.Meta, error) {
+		meta.CurrentID = id
+		return meta, nil
+	})
+	m.setCurrent(project, id)
+	m.lastAddProject = project
+	m.msg = "added: " + wn.QualifyID(project, id)
+	return m, m.cmdLoad()
 }
