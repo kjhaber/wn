@@ -149,7 +149,7 @@ wn project rm wn                     # unregister (files untouched)
 
 Inside a project with no flags, nothing changes.
 
-**Global scope.** There is no global current task, so a command that would default to the current task fails with `no project in scope; pass <project>:<id> or -p <project>`. `wn list -g` (or `wn list` outside any project) lists items from all registered projects, with ids shown qualified (`proj:id`). By default the output is grouped by project under `--- proj ---` headers; use `--no-group` for a flat list, or `--group status|tags|project` to choose the grouping (`--group project` requires global scope). With `--json`, each item carries a `project` field and a qualified `id`. Projects whose directory has lost its `.wn` are skipped with a warning on stderr. `wn next -g` (or `wn next` outside any project) picks the next undone item across all registered projects (dependency order, `--tag` honoured), prints its qualified id, and sets it as current in its own project; `--claim` works too. `wn tui` is not aggregated yet; use `-p NAME` with it.
+**Global scope.** There is no global current task, so a command that would default to the current task fails with `no project in scope; pass <project>:<id> or -p <project>`. `wn list -g` (or `wn list` outside any project) lists items from all registered projects, with ids shown qualified (`proj:id`). By default the output is grouped by project under `--- proj ---` headers; use `--no-group` for a flat list, or `--group status|tags|project` to choose the grouping (`--group project` requires global scope). With `--json`, each item carries a `project` field and a qualified `id`. Projects whose directory has lost its `.wn` are skipped with a warning on stderr. `wn next -g` (or `wn next` outside any project) picks the next undone item across all registered projects (dependency order, `--tag` honoured), prints its qualified id, and sets it as current in its own project; `--claim` works too.
 
 **Multi-id commands** (`rm`, `depend add/rm`) require all ids to be in the same project, otherwise: `items are in different projects`. An omitted `--wid` means the current task of the project in scope (cwd or `-p`) and must be in the same project as the other ids. `wn rm` with several ids checks that all exist before deleting any.
 
@@ -160,7 +160,7 @@ wn launch tmux-claude wn:abc123
 wn do wn:abc123
 ```
 
-`wn tui -p NAME` opens the TUI for that project. Inside `wn tui`, press `p` to toggle between the current project and all registered projects.
+**Global TUI.** `wn tui` opens the TUI for the project you are in; run it outside any project, or with `-g`, to see all registered projects at once, and use `wn tui -p NAME` for a specific project. Press `p` inside the TUI to toggle between the current project and global scope. In global scope items are grouped by project (`g` cycles project, status, tags, none), ids are shown qualified, and each project has its own current item, marked with a star. Actions (`enter` to set current, `e` edit, `x` done, `>` launch, etc.) act on the selected item's own project, and `>` runs the launch command in that item's project directory. `a` (add) first shows a chooser line, `add to: <name>`; use left/right (or `h`/`l`) to pick a project, `enter` to confirm and `esc` to cancel. The chooser defaults to the project you last added to, else the project you started in, else the first registered project. Global TUI state (group mode, filters) is stored in `$WN_CONFIG_DIR/tui-state.json`.
 
 ## Shell completion
 

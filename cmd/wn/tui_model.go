@@ -216,6 +216,10 @@ type tuiModel struct {
 	currentIDs   map[string]string // per-project current (bare) ids in global scope
 	projectWidth int               // widest project name, for row prefixes
 
+	choosing       bool   // global scope: add-project chooser is open
+	chooseIdx      int    // index into multi.Projects() while choosing
+	lastAddProject string // project last added to via the chooser
+
 	watchCh <-chan struct{} // non-nil when fsnotify watcher is active; nil falls back to polling
 
 	msg string

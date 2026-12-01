@@ -31,11 +31,12 @@ type tuiVisibleListRow struct {
 
 // tuiFooterLayout selects which footer line View renders.
 type tuiFooterLayout struct {
-	kind       string // "error", "filter", "msg", "hints", "help_hints"
+	kind       string // "error", "filter", "choose", "msg", "hints", "help_hints"
 	err        error
 	filterText string
 	msg        string
 	showHelp   bool
+	chosen     string // "choose" kind: highlighted project name
 }
 
 // tuiViewLayout is the full frame layout for one View() call (pure data + lipgloss-free strings).
@@ -71,6 +72,13 @@ func tuiComputeHeaderLayout(m tuiModel) tuiHeaderLayout {
 func tuiComputeFooterLayout(m tuiModel) tuiFooterLayout {
 	if m.err != nil {
 		return tuiFooterLayout{kind: "error", err: m.err}
+	}
+	if m.choosing && m.multi != nil {
+		if ps := m.multi.Projects(); m.chooseIdx >= 0 && m.chooseIdx < len(ps) {
+			name := ps[m.chooseIdx]
+			return tuiFooterLayout{kind: "choose", chosen: name,
+				msg: "add to: " + name + "  (←/→ choose, enter confirm, esc cancel)"}
+		}
 	}
 	if m.filterMode {
 		return tuiFooterLayout{kind: "filter", filterText: m.filterText}
@@ -240,6 +248,9 @@ func tuiRenderFooter(fl tuiFooterLayout) string {
 		return styleErrMsg.Render(" error: " + fl.err.Error())
 	case "filter":
 		return styleFooter.Render(fmt.Sprintf(" filter: /%s_  (Enter to confirm, Esc to cancel)", fl.filterText))
+	case "choose":
+		return styleFooter.Render(" add to: ") + styleKey.Render(fl.chosen) +
+			styleFooter.Render("  (←/→ choose, enter confirm, esc cancel)")
 	case "msg":
 		return styleFooter.Render(" " + fl.msg)
 	default:

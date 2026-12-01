@@ -25,6 +25,7 @@ type tuiEditorMsg struct {
 	action  tuiEditorAction
 	tmpFile string
 	id      string
+	project string // global add: target project name
 	err     error
 }
 type tuiErrMsg struct{ err error }
@@ -88,6 +89,9 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
+		if m.choosing {
+			return m.handleChooseKey(msg)
+		}
 		if m.filterMode {
 			return m.handleFilterKey(msg)
 		}
@@ -182,6 +186,9 @@ func (m tuiModel) handleKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
 		return m.toggleScope()
 
 	case "a":
+		if m.global {
+			return m.openChooser()
+		}
 		return m.openEditor(tuiEditorAdd, "")
 
 	case "e":
@@ -341,6 +348,10 @@ func (m tuiModel) handleFilterKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
 }
 
 func (m tuiModel) openEditor(action tuiEditorAction, id string) (tuiModel, tea.Cmd) {
+	return m.openEditorFor(action, id, "")
+}
+
+func (m tuiModel) openEditorFor(action tuiEditorAction, id, project string) (tuiModel, tea.Cmd) {
 	initial := ""
 	if action == tuiEditorEdit && id != "" {
 		if it, err := m.store.Get(id); err == nil {
@@ -368,7 +379,7 @@ func (m tuiModel) openEditor(action tuiEditorAction, id string) (tuiModel, tea.C
 	args := append(parts[1:], tmpFile)
 	cmd := exec.Command(parts[0], args...)
 	return m, tea.ExecProcess(cmd, func(execErr error) tea.Msg {
-		return tuiEditorMsg{action: action, tmpFile: tmpFile, id: id, err: execErr}
+		return tuiEditorMsg{action: action, tmpFile: tmpFile, id: id, project: project, err: execErr}
 	})
 }
 
@@ -390,6 +401,9 @@ func (m tuiModel) handleEditor(msg tuiEditorMsg) (tuiModel, tea.Cmd) {
 	}
 	switch msg.action {
 	case tuiEditorAdd:
+		if m.global {
+			return m.addInProject(msg.project, content)
+		}
 		id, err := wn.GenerateID(m.store)
 		if err != nil {
 			m.err = err
@@ -514,4 +528,99 @@ func (m *tuiModel) clearCurrent(project, bare string) {
 	if m.currentIDs[project] == bare {
 		delete(m.currentIDs, project)
 	}
+}
+
+// openChooser opens the add-project chooser in global scope.
+func (m tuiModel) openChooser() (tuiModel, tea.Cmd) {
+	projects := m.multi.Projects()
+	if len(projects) == 0 {
+		m.msg = "no registered projects; use 'wn project add'"
+		return m, nil
+	}
+	m.chooseIdx = m.defaultChooseIdx(projects)
+	m.choosing = true
+	return m, nil
+}
+
+func (m tuiModel) defaultChooseIdx(projects []string) int {
+	if m.lastAddProject != "" {
+		for i, p := range projects {
+			if p == m.lastAddProject {
+				return i
+			}
+		}
+	}
+	if m.homeRoot != "" {
+		if reg, err := wn.LoadRegistry(); err == nil {
+			for _, ps := range reg.List() {
+				if wn.SameRoot(ps.Path, m.homeRoot) {
+					for i, p := range projects {
+						if p == ps.Name {
+							return i
+						}
+					}
+				}
+			}
+		}
+	}
+	return 0
+}
+
+func (m tuiModel) handleChooseKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
+	projects := m.multi.Projects()
+	n := len(projects)
+	switch msg.String() {
+	case "right", "l":
+		if n > 0 {
+			m.chooseIdx = (m.chooseIdx + 1) % n
+		}
+	case "left", "h":
+		if n > 0 {
+			m.chooseIdx = (m.chooseIdx + n - 1) % n
+		}
+	case "esc", "ctrl+c":
+		m.choosing = false
+		m.msg = "cancelled"
+	case "enter":
+		m.choosing = false
+		if m.chooseIdx < 0 || m.chooseIdx >= n {
+			return m, nil
+		}
+		return m.openEditorFor(tuiEditorAdd, "", projects[m.chooseIdx])
+	}
+	return m, nil
+}
+
+// addInProject creates a new item in the named project (global scope) and makes it that project's current.
+func (m tuiModel) addInProject(project, content string) (tuiModel, tea.Cmd) {
+	st, err := m.multi.StoreFor(project)
+	if err != nil {
+		m.err = err
+		return m, nil
+	}
+	id, err := wn.GenerateID(st)
+	if err != nil {
+		m.err = err
+		return m, nil
+	}
+	now := time.Now().UTC()
+	item := &wn.Item{
+		ID:          id,
+		Description: content,
+		Created:     now,
+		Updated:     now,
+		Log:         []wn.LogEntry{{At: now, Kind: "created"}},
+	}
+	if err := st.Put(item); err != nil {
+		m.err = err
+		return m, nil
+	}
+	_ = wn.WithMetaLock(st.Root(), func(meta wn.Meta) (wn.Meta, error) {
+		meta.CurrentID = id
+		return meta, nil
+	})
+	m.setCurrent(project, id)
+	m.lastAddProject = project
+	m.msg = "added: " + wn.QualifyID(project, id)
+	return m, m.cmdLoad()
 }
