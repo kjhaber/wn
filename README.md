@@ -109,6 +109,57 @@ Work item IDs are 6-character hex prefixes (e.g. `af1234`). The tool finds the w
 
 **Review-ready:** When you or an agent runs `wn release`, the item is marked *review-ready*: it stays in the list but is excluded from `wn next` and agent claim so it won't be picked again. Use `wn list --rr` to see review-ready items. Mark it done when work is merged (`wn done` or `wn cleanup set-merged-review-items-done`).
 
+## Multiple projects
+
+`wn` can work across several projects from one machine. Register each project once, then address items from anywhere with a qualified id.
+
+**Registry.** `wn project add|rm|list` manage a registry at `$WN_CONFIG_DIR/projects.json` (default: `<user config dir>/wn/projects.json`, e.g. `~/.config/wn/projects.json`):
+
+```json
+{"projects": {"wn": {"path": "/Users/me/src/wn"}}}
+```
+
+A missing file is an empty registry; a malformed file is an error naming the file. Names must match `^[a-z0-9][a-z0-9._-]*$`; `inbox` is reserved.
+
+```bash
+wn project add                       # register the project containing cwd (name = directory name)
+wn project add ~/src/wn --name wn    # register a path under an explicit name
+wn project list [--json]             # name, path, status
+wn project rm wn                     # unregister (files untouched)
+```
+
+**Qualified ids and flags.**
+
+- `<project>:<id>` addresses an item in a registered project, e.g. `wn show wn:abc123`. The id is split on the first `:`.
+- `-p, --project <name>` runs a command against that project. Omitted ids mean that project's current task.
+- `-g, --global` searches every registered project. A bare id is looked up across all of them; if exactly one project has it, it is used. If several do, you get `ambiguous id <id>; use one of: <p1>:<id>, <p2>:<id>` (sorted by project name). If none do: `item <id> not found in any registered project`.
+- `-p` and `-g` cannot be combined (`--project and --global cannot be used together`).
+
+**Which project is used** (first match wins):
+
+1. A qualified id (`proj:id`)
+2. `-p/--project`
+3. `-g/--global`
+4. `WN_ROOT`
+5. The `.wn/` found by walking up from the current directory
+6. Global scope, automatically, when you are outside any project and the registry is non-empty
+7. Otherwise the usual "no project found" error, with a hint to run `wn project add`
+
+Inside a project with no flags, nothing changes.
+
+**Global scope.** There is no global current task, so a command that would default to the current task fails with `no project in scope; pass <project>:<id> or -p <project>`.
+
+**Multi-id commands** (`rm`, `depend add/rm`) require all ids to be in the same project, otherwise: `items are in different projects`. An omitted `--wid` means the current task of the project in scope (cwd or `-p`) and must be in the same project as the other ids. `wn rm` with several ids checks that all exist before deleting any.
+
+**Launch from anywhere.** `wn launch` and `wn do` accept qualified ids, so you do not need to be in the project:
+
+```bash
+wn launch tmux-claude wn:abc123
+wn do wn:abc123
+```
+
+`wn tui -p NAME` opens the TUI for that project.
+
 ## Shell completion
 
 ```bash
