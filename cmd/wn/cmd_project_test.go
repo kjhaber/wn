@@ -505,3 +505,92 @@ func TestDependAddNoWidInsideSameProject(t *testing.T) {
 		t.Errorf("DependsOn = %v", it.DependsOn)
 	}
 }
+
+func TestProjectAddDefault(t *testing.T) {
+	t.Setenv("WN_CONFIG_DIR", t.TempDir())
+	dir, _ := setupWnRoot(t)
+	out := runCmd(t, []string{"project", "add", dir, "--name", "p", "--default"})
+	if !strings.Contains(out, "registered p → ") || !strings.Contains(out, "set p as default_project\n") {
+		t.Errorf("output = %q", out)
+	}
+	s, err := wn.ReadSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.DefaultProject != "p" {
+		t.Errorf("DefaultProject = %q", s.DefaultProject)
+	}
+}
+
+func TestProjectListMarksDefault(t *testing.T) {
+	setupTwoProjects(t)
+	if err := wn.SetUserDefaultProject("b"); err != nil {
+		t.Fatal(err)
+	}
+	out := runCmd(t, []string{"project", "list"})
+	var sawB bool
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) == 0 {
+			continue
+		}
+		if f[0] == "b*" {
+			sawB = true
+		}
+		if f[0] == "a*" {
+			t.Errorf("a should not be marked: %q", out)
+		}
+	}
+	if !sawB {
+		t.Errorf("b not marked in %q", out)
+	}
+	var rows []map[string]any
+	if err := json.Unmarshal([]byte(runCmd(t, []string{"project", "list", "--json"})), &rows); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		switch r["name"] {
+		case "b":
+			if r["default"] != true {
+				t.Errorf("b row = %v", r)
+			}
+		case "a":
+			if _, ok := r["default"]; ok {
+				t.Errorf("a row has default: %v", r)
+			}
+		}
+	}
+}
+
+func TestProjectRmDefaultClearsSetting(t *testing.T) {
+	setupTwoProjects(t)
+	if err := wn.SetUserDefaultProject("b"); err != nil {
+		t.Fatal(err)
+	}
+	out := runCmd(t, []string{"project", "rm", "b"})
+	if !strings.Contains(out, "note: b was the default project; global capture will recreate an inbox") {
+		t.Errorf("output = %q", out)
+	}
+	s, err := wn.ReadSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.DefaultProject != "" {
+		t.Errorf("DefaultProject = %q", s.DefaultProject)
+	}
+}
+
+func TestProjectRmNonDefaultNoNote(t *testing.T) {
+	setupTwoProjects(t)
+	if err := wn.SetUserDefaultProject("b"); err != nil {
+		t.Fatal(err)
+	}
+	out := runCmd(t, []string{"project", "rm", "a"})
+	if strings.Contains(out, "note:") {
+		t.Errorf("output = %q", out)
+	}
+	s, _ := wn.ReadSettings()
+	if s.DefaultProject != "b" {
+		t.Errorf("DefaultProject = %q", s.DefaultProject)
+	}
+}
