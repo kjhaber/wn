@@ -18,6 +18,8 @@ type tuiHeaderLayout struct {
 	filterMode   bool
 	rightItemID  string
 	showCurrent  bool
+	global       bool   // global scope: default group mode is project
+	scopeBadge   string // e.g. "[all:2]" or "[name]"; empty for none
 }
 
 // tuiVisibleListRow is one row in the list viewport after scrolling (View applies lipgloss).
@@ -52,10 +54,16 @@ func tuiComputeHeaderLayout(m tuiModel) tuiHeaderLayout {
 		groupMode:    m.groupMode,
 		filterText:   m.filterText,
 		filterMode:   m.filterMode,
+		global:       m.global,
+	}
+	if m.global {
+		h.scopeBadge = fmt.Sprintf("[all:%d]", len(m.multi.Projects()))
+	} else if m.projectName != "" {
+		h.scopeBadge = "[" + m.projectName + "]"
 	}
 	if it != nil {
 		h.rightItemID = it.ID
-		h.showCurrent = it.ID == m.currentID
+		h.showCurrent = m.isCurrent(it)
 	}
 	return h
 }
@@ -105,6 +113,9 @@ func tuiComputeViewLayout(m tuiModel) tuiViewLayout {
 
 func tuiRenderHeader(h tuiHeaderLayout, vpWidth int) string {
 	leftHdr := fmt.Sprintf(" Items (%d)", h.itemCount)
+	if h.scopeBadge != "" {
+		leftHdr += " " + styleGroupBadge.Render(h.scopeBadge)
+	}
 	switch h.statusFilter {
 	case tuiFilterActive:
 		leftHdr += " " + styleFilterActive.Render("[active]")
@@ -114,6 +125,10 @@ func tuiRenderHeader(h tuiHeaderLayout, vpWidth int) string {
 		leftHdr += " " + styleFilterDone.Render("[done]")
 	}
 	switch h.groupMode {
+	case tuiGroupModeStatus:
+		if h.global {
+			leftHdr += " " + styleGroupBadge.Render("[group:status]")
+		}
 	case tuiGroupModeTags:
 		leftHdr += " " + styleGroupBadge.Render("[group:tags]")
 	case tuiGroupModeNone:
@@ -154,7 +169,7 @@ func tuiRenderItemRow(m tuiModel, it *wn.Item, selected bool, now time.Time) str
 	}
 
 	star := " "
-	if it.ID == m.currentID {
+	if m.isCurrent(it) {
 		star = styleCurrent.Render("★")
 	}
 
@@ -178,6 +193,11 @@ func tuiRenderItemRow(m tuiModel, it *wn.Item, selected bool, now time.Time) str
 	desc := wn.FirstLine(it.Description)
 	tagLen := lipgloss.Width(tagPart)
 	available := tuiLeftWidth - 6 - tagLen
+	prefix := ""
+	if m.global && m.groupMode != tuiGroupModeProject {
+		prefix = fmt.Sprintf("%-*s ", m.projectWidth, wn.ItemProject(it))
+		available -= len([]rune(prefix))
+	}
 	if available < 3 {
 		available = 3
 	}
@@ -186,7 +206,7 @@ func tuiRenderItemRow(m tuiModel, it *wn.Item, selected bool, now time.Time) str
 		desc = string(runes[:available-1]) + "…"
 	}
 
-	line := cursor + star + indicator + " " + desc + tagPart
+	line := cursor + star + indicator + " " + prefix + desc + tagPart
 	switch {
 	case selected:
 		return styleCursor.Width(tuiLeftWidth).Render(line)

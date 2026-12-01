@@ -166,14 +166,7 @@ func (m tuiModel) handleKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
 		if it := m.selected(); it != nil {
 			selectedID = it.ID
 		}
-		switch m.groupMode {
-		case "", tuiGroupModeStatus:
-			m.groupMode = tuiGroupModeTags
-		case tuiGroupModeTags:
-			m.groupMode = tuiGroupModeNone
-		default:
-			m.groupMode = tuiGroupModeStatus
-		}
+		m.groupMode = nextGroupMode(m.groupMode, m.global)
 		m.applyFilter()
 		m.restoreCursor(selectedID)
 		m.refreshViewport()
@@ -265,7 +258,7 @@ func (m tuiModel) handleKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
 		m.filterMode = false
 		m.filterText = ""
 		m.statusFilter = tuiFilterActive
-		m.groupMode = tuiGroupModeStatus
+		m.groupMode = m.defaultGroupMode()
 		m.collapsedGroups = nil
 		m.showHelp = false
 		m.applyFilter()
