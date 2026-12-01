@@ -5,18 +5,17 @@ import (
 	"testing"
 )
 
-// TestMain isolates the whole test run from the user's real wn config dir
-// (settings and project registry) unless WN_CONFIG_DIR is already set.
+// TestMain isolates the whole test run from the user's real wn config dir and
+// settings env vars. Per-test t.Setenv still overrides these.
 func TestMain(m *testing.M) {
-	if os.Getenv("WN_CONFIG_DIR") == "" {
-		dir, err := os.MkdirTemp("", "wn-test-config-")
-		if err != nil {
-			panic(err)
-		}
-		_ = os.Setenv("WN_CONFIG_DIR", dir)
-		code := m.Run()
-		_ = os.RemoveAll(dir)
-		os.Exit(code)
+	dir, err := os.MkdirTemp("", "wn-test-config-")
+	if err != nil {
+		panic(err)
 	}
-	os.Exit(m.Run())
+	_ = os.Setenv("WN_CONFIG_DIR", dir)
+	_ = os.Unsetenv("WN_SETTINGS_USER")
+	_ = os.Unsetenv("WN_SETTINGS_USER_LOCAL")
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
 }
