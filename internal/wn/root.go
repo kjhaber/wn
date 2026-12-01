@@ -127,6 +127,10 @@ func findRootMainWhenInLinkedWorktree(cwd string) (string, error) {
 	return mainRepoRoot, nil
 }
 
+// SameRoot reports whether two project root paths refer to the same directory,
+// resolving symlinks (e.g. /tmp vs /private/tmp on macOS).
+func SameRoot(a, b string) bool { return pathsEqualForRoot(a, b) }
+
 func pathsEqualForRoot(a, b string) bool {
 	ea, errA := filepath.EvalSymlinks(a)
 	eb, errB := filepath.EvalSymlinks(b)

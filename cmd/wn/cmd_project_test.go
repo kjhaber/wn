@@ -457,3 +457,63 @@ func TestTUIProjectFlagResolvesRoot(t *testing.T) {
 		t.Errorf("tuiRoot = %q, want %q", g, want)
 	}
 }
+
+func TestRmMixedBareAndQualifiedViaSymlink(t *testing.T) {
+	aDir, _ := setupTwoProjects(t)
+	aStore, _ := wn.NewFileStore(aDir)
+	now := time.Now().UTC()
+	for _, id := range []string{"aaa111", "bbb222"} {
+		if err := aStore.Put(&wn.Item{ID: id, Description: id, Created: now, Updated: now,
+			Log: []wn.LogEntry{{At: now, Kind: "created"}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(t.TempDir(), "alink")
+	if err := os.Symlink(aDir, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(link)
+	runCmd(t, []string{"rm", "aaa111", "a:bbb222"})
+	for _, id := range []string{"aaa111", "bbb222"} {
+		if _, err := aStore.Get(id); err == nil {
+			t.Errorf("%s should be removed", id)
+		}
+	}
+}
+
+func TestDependAddNoWidInsideOtherProjectRejected(t *testing.T) {
+	aDir, bDir := setupTwoProjects(t)
+	t.Chdir(aDir)
+	_, err := runCmdErr(t, []string{"depend", "add", "--on", "b:def456"})
+	if err == nil || !strings.Contains(err.Error(), "items are in different projects") {
+		t.Fatalf("err = %v", err)
+	}
+	bStore, _ := wn.NewFileStore(bDir)
+	it, _ := bStore.Get("abc123")
+	if len(it.DependsOn) != 0 {
+		t.Errorf("b items changed: %v", it.DependsOn)
+	}
+	meta, _ := wn.ReadMeta(bDir)
+	if meta.CurrentID != "abc123" {
+		t.Errorf("b current changed: %q", meta.CurrentID)
+	}
+}
+
+func TestDependAddNoWidOutsideProjectRejected(t *testing.T) {
+	setupTwoProjects(t)
+	_, err := runCmdErr(t, []string{"depend", "add", "--on", "b:def456"})
+	if !errors.Is(err, wn.ErrNoProjectInScope) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestDependAddNoWidInsideSameProject(t *testing.T) {
+	_, bDir := setupTwoProjects(t)
+	t.Chdir(bDir)
+	runCmd(t, []string{"depend", "add", "--on", "b:def456"})
+	bStore, _ := wn.NewFileStore(bDir)
+	it, _ := bStore.Get("abc123")
+	if len(it.DependsOn) != 1 || it.DependsOn[0] != "def456" {
+		t.Errorf("DependsOn = %v", it.DependsOn)
+	}
+}

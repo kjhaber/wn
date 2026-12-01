@@ -51,6 +51,8 @@ func newCmdCtxForID(idArg string) (*cmdCtx, string, error) {
 	return cc, t.ID, nil
 }
 
+var errDifferentProjects = errors.New("items are in different projects")
+
 // newCmdCtxForIDs resolves several (possibly qualified) id arguments, which
 // must all belong to the same project; otherwise it returns an
 // "items are in different projects" error before anything is touched. Empty
@@ -59,27 +61,43 @@ func newCmdCtxForID(idArg string) (*cmdCtx, string, error) {
 func newCmdCtxForIDs(idArgs []string) (*cmdCtx, []string, error) {
 	bare := make([]string, len(idArgs))
 	root := ""
+	hasEmpty := len(idArgs) == 0
 	for i, arg := range idArgs {
 		if arg == "" {
+			hasEmpty = true
 			continue
 		}
 		t, err := wn.ResolveTarget(scopeOpts, arg)
 		if err != nil {
 			return nil, nil, err
 		}
-		if root != "" && t.Root != root {
-			return nil, nil, errors.New("items are in different projects")
+		if root != "" && !wn.SameRoot(t.Root, root) {
+			return nil, nil, errDifferentProjects
 		}
-		root = t.Root
+		if root == "" {
+			root = t.Root
+		}
 		bare[i] = t.ID
 	}
-	var cc *cmdCtx
-	var err error
 	if root == "" {
-		cc, err = newCmdCtx("")
-	} else {
-		cc, err = buildCmdCtx(root)
+		cc, err := newCmdCtx("")
+		if err != nil {
+			return nil, nil, err
+		}
+		return cc, bare, nil
 	}
+	if hasEmpty {
+		// Empty ids mean "current task of the in-scope project"; that project
+		// must be the same one the other ids resolve to.
+		et, err := wn.ResolveTarget(scopeOpts, "")
+		if err != nil {
+			return nil, nil, err
+		}
+		if !wn.SameRoot(et.Root, root) {
+			return nil, nil, errDifferentProjects
+		}
+	}
+	cc, err := buildCmdCtx(root)
 	if err != nil {
 		return nil, nil, err
 	}
