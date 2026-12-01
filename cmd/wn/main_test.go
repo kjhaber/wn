@@ -121,3 +121,16 @@ func captureStdout(t *testing.T, fn func()) string {
 	_, _ = buf.ReadFrom(r)
 	return buf.String()
 }
+
+// runCmdErr runs the root command and returns captured stdout and the error.
+func runCmdErr(t *testing.T, args []string) (string, error) {
+	t.Helper()
+	var err error
+	out := captureStdout(t, func() {
+		root := newRootCmd()
+		root.SetArgs(args)
+		root.SilenceErrors = true
+		err = root.Execute()
+	})
+	return out, err
+}
