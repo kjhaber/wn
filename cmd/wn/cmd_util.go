@@ -112,7 +112,11 @@ By default, archives are saved under .wn/archive/<id>.json. Use --location to ov
 }
 
 func runArchive(cmd *cobra.Command, args []string, flags *archiveFlags) error {
-	cc, err := newCmdCtx("")
+	idArg := ""
+	if len(args) > 0 {
+		idArg = args[0]
+	}
+	cc, bareID, err := newCmdCtxForID(idArg)
 	if err != nil {
 		return err
 	}
@@ -159,7 +163,7 @@ func runArchive(cmd *cobra.Command, args []string, flags *archiveFlags) error {
 		return nil
 	}
 
-	id = args[0]
+	id = bareID
 	meta, err := wn.ReadMeta(cc.Root)
 	if err != nil {
 		return err
@@ -189,7 +193,11 @@ func newEditCmd() *cobra.Command {
 }
 
 func runEdit(cmd *cobra.Command, args []string) error {
-	cc, err := newCmdCtx("")
+	explicitID := ""
+	if len(args) > 0 {
+		explicitID = args[0]
+	}
+	cc, bareID, err := newCmdCtxForID(explicitID)
 	if err != nil {
 		return err
 	}
@@ -197,11 +205,7 @@ func runEdit(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	explicitID := ""
-	if len(args) > 0 {
-		explicitID = args[0]
-	}
-	id, err := wn.ResolveItemID(meta.CurrentID, explicitID)
+	id, err := wn.ResolveItemID(meta.CurrentID, bareID)
 	if err != nil {
 		return fmt.Errorf("no id provided and no current task")
 	}

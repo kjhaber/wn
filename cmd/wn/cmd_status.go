@@ -41,7 +41,11 @@ func runStatus(cmd *cobra.Command, args []string, flags *statusFlags) error {
 	if !wn.ValidStatus(state) {
 		return fmt.Errorf("invalid status %q; must be one of: undone, claimed, review, done, closed, suspend", state)
 	}
-	cc, err := newCmdCtx("")
+	explicitID := ""
+	if len(args) > 1 {
+		explicitID = args[1]
+	}
+	cc, bareID, err := newCmdCtxForID(explicitID)
 	if err != nil {
 		return err
 	}
@@ -49,11 +53,7 @@ func runStatus(cmd *cobra.Command, args []string, flags *statusFlags) error {
 	if err != nil {
 		return err
 	}
-	explicitID := ""
-	if len(args) > 1 {
-		explicitID = args[1]
-	}
-	id, err := wn.ResolveItemID(meta.CurrentID, explicitID)
+	id, err := wn.ResolveItemID(meta.CurrentID, bareID)
 	if err != nil {
 		return fmt.Errorf("no id provided and no current task")
 	}
@@ -119,7 +119,11 @@ func runClaim(cmd *cobra.Command, args []string, flags *claimFlags) error {
 	if claimForMsg == "" {
 		claimForMsg = d.String()
 	}
-	cc, err := newCmdCtx("")
+	explicitID := ""
+	if len(args) > 0 {
+		explicitID = args[0]
+	}
+	cc, bareID, err := newCmdCtxForID(explicitID)
 	if err != nil {
 		return err
 	}
@@ -127,11 +131,7 @@ func runClaim(cmd *cobra.Command, args []string, flags *claimFlags) error {
 	if err != nil {
 		return err
 	}
-	explicitID := ""
-	if len(args) > 0 {
-		explicitID = args[0]
-	}
-	id, err := wn.ResolveItemID(meta.CurrentID, explicitID)
+	id, err := wn.ResolveItemID(meta.CurrentID, bareID)
 	if err != nil {
 		return fmt.Errorf("no id provided and no current task; use wn pick or wn next")
 	}
@@ -157,7 +157,11 @@ func newReleaseCmd() *cobra.Command {
 }
 
 func runRelease(cmd *cobra.Command, args []string) error {
-	cc, err := newCmdCtx("")
+	explicitID := ""
+	if len(args) > 0 {
+		explicitID = args[0]
+	}
+	cc, bareID, err := newCmdCtxForID(explicitID)
 	if err != nil {
 		return err
 	}
@@ -165,11 +169,7 @@ func runRelease(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	explicitID := ""
-	if len(args) > 0 {
-		explicitID = args[0]
-	}
-	id, err := wn.ResolveItemID(meta.CurrentID, explicitID)
+	id, err := wn.ResolveItemID(meta.CurrentID, bareID)
 	if err != nil {
 		return fmt.Errorf("no id provided and no current task")
 	}
@@ -196,7 +196,11 @@ func newReviewReadyCmd() *cobra.Command {
 }
 
 func runReviewReady(cmd *cobra.Command, args []string) error {
-	cc, err := newCmdCtx("")
+	explicitID := ""
+	if len(args) > 0 {
+		explicitID = args[0]
+	}
+	cc, bareID, err := newCmdCtxForID(explicitID)
 	if err != nil {
 		return err
 	}
@@ -204,11 +208,7 @@ func runReviewReady(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	explicitID := ""
-	if len(args) > 0 {
-		explicitID = args[0]
-	}
-	id, err := wn.ResolveItemID(meta.CurrentID, explicitID)
+	id, err := wn.ResolveItemID(meta.CurrentID, bareID)
 	if err != nil {
 		return fmt.Errorf("no id provided and no current task")
 	}
