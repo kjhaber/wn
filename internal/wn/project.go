@@ -206,3 +206,18 @@ func (r *Registry) NameForRoot(root string) string {
 	}
 	return ""
 }
+
+// AvailableRoot returns the root of a registered project, erroring if the name
+// is unknown or its path no longer has a .wn directory.
+func (r *Registry) AvailableRoot(name string) (string, error) {
+	root, err := r.Lookup(name)
+	if err != nil {
+		return "", err
+	}
+	for _, ps := range r.List() {
+		if ps.Name == name && ps.Status == "missing" {
+			return "", fmt.Errorf("project %q path %s has no .wn (project missing)", name, ps.Path)
+		}
+	}
+	return root, nil
+}

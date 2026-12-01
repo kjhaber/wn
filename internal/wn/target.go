@@ -37,21 +37,6 @@ func SplitQualifiedID(arg string) (project, id string, qualified bool) {
 	return arg[:i], arg[i+1:], true
 }
 
-// registryRoot returns the root of a registered project, erroring if the name
-// is unknown or its path no longer has a .wn directory.
-func registryRoot(reg *Registry, name string) (string, error) {
-	root, err := reg.Lookup(name)
-	if err != nil {
-		return "", err
-	}
-	for _, ps := range reg.List() {
-		if ps.Name == name && ps.Status == "missing" {
-			return "", fmt.Errorf("project %q path %s has no .wn (project missing)", name, ps.Path)
-		}
-	}
-	return root, nil
-}
-
 // ResolveTarget decides which project a command applies to. Precedence:
 // qualified id > -p > -g > WN_ROOT > cwd walk-up > auto-global (registry
 // non-empty) > ErrNoRoot with a hint.
@@ -78,7 +63,7 @@ func ResolveTarget(opts TargetOptions, idArg string) (Target, error) {
 		if err != nil {
 			return Target{}, err
 		}
-		root, err := registryRoot(reg, proj)
+		root, err := reg.AvailableRoot(proj)
 		if err != nil {
 			return Target{}, err
 		}
@@ -90,7 +75,7 @@ func ResolveTarget(opts TargetOptions, idArg string) (Target, error) {
 		if err != nil {
 			return Target{}, err
 		}
-		root, err := registryRoot(reg, opts.Project)
+		root, err := reg.AvailableRoot(opts.Project)
 		if err != nil {
 			return Target{}, err
 		}
