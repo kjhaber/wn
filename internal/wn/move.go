@@ -1,6 +1,7 @@
 package wn
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -19,6 +20,36 @@ type MoveResult struct {
 	IDChanged   bool
 	DroppedDeps []string // ids whose links were removed
 }
+
+// Sentinel errors returned (via errors.Is) by MoveItem.
+var (
+	ErrMoveHasDeps = errors.New("item has dependencies")
+	ErrMoveClaimed = errors.New("item is claimed")
+	// ErrMovePartial means the destination copy was written but the source was not fully cleaned up.
+	ErrMovePartial = errors.New("move partially completed")
+)
+
+// moveError carries the exact user-facing text while matching a sentinel.
+type moveError struct {
+	kind   error
+	msg    string
+	linked []string
+}
+
+// MoveLinkedIDs returns the sorted dependency/dependent ids behind an ErrMoveHasDeps error.
+func MoveLinkedIDs(err error) []string {
+	var me *moveError
+	if errors.As(err, &me) {
+		return me.linked
+	}
+	return nil
+}
+
+func (e *moveError) Error() string   { return e.msg }
+func (e *moveError) Is(t error) bool { return t == e.kind }
+
+// moveBeforeUnlink is a test hook called before each dependent unlink; a non-nil return fails it.
+var moveBeforeUnlink func() error
 
 // moveBeforeDelete is a test hook called just before the source item is deleted.
 var moveBeforeDelete func()
@@ -44,7 +75,7 @@ func MoveItem(src, dst MoveEndpoint, id string, opts MoveOptions) (MoveResult, e
 	}
 	now := time.Now().UTC()
 	if IsInProgress(it, now) {
-		return res, fmt.Errorf("item %s is claimed; release it before moving", id)
+		return res, &moveError{ErrMoveClaimed, fmt.Sprintf("item %s is claimed; release it before moving", id), nil}
 	}
 	dependents, err := Dependents(srcStore, id)
 	if err != nil {
@@ -60,7 +91,7 @@ func MoveItem(src, dst MoveEndpoint, id string, opts MoveOptions) (MoveResult, e
 	}
 	linked = uniq
 	if len(linked) > 0 && !opts.DropDeps {
-		return res, fmt.Errorf("item %s has dependencies (%s); use --drop-deps to unlink and move", id, strings.Join(linked, ", "))
+		return res, &moveError{ErrMoveHasDeps, fmt.Sprintf("item %s has dependencies (%s); use --drop-deps to unlink and move", id, strings.Join(linked, ", ")), linked}
 	}
 
 	newID := id
@@ -85,20 +116,26 @@ func MoveItem(src, dst MoveEndpoint, id string, opts MoveOptions) (MoveResult, e
 
 	if opts.DropDeps {
 		for _, depID := range dependents {
-			err := srcStore.UpdateItem(depID, func(d *Item) (*Item, error) {
-				kept := d.DependsOn[:0]
-				for _, x := range d.DependsOn {
-					if x != id {
-						kept = append(kept, x)
+			var err error
+			if moveBeforeUnlink != nil {
+				err = moveBeforeUnlink()
+			}
+			if err == nil {
+				err = srcStore.UpdateItem(depID, func(d *Item) (*Item, error) {
+					kept := d.DependsOn[:0]
+					for _, x := range d.DependsOn {
+						if x != id {
+							kept = append(kept, x)
+						}
 					}
-				}
-				d.DependsOn = kept
-				d.Updated = now
-				d.Log = append(d.Log, LogEntry{At: now, Kind: "dependency_removed", Msg: "moved to " + dst.Name})
-				return d, nil
-			})
+					d.DependsOn = kept
+					d.Updated = now
+					d.Log = append(d.Log, LogEntry{At: now, Kind: "dependency_removed", Msg: "moved to " + dst.Name})
+					return d, nil
+				})
+			}
 			if err != nil {
-				return res, err
+				return res, &moveError{ErrMovePartial, fmt.Sprintf("moved copy written to %s:%s but unlinking dependents in %s failed: %v; %s:%s still exists", dst.Name, newID, src.Name, err, src.Name, id), nil}
 			}
 		}
 		res.DroppedDeps = linked
@@ -108,7 +145,7 @@ func MoveItem(src, dst MoveEndpoint, id string, opts MoveOptions) (MoveResult, e
 		moveBeforeDelete()
 	}
 	if err := srcStore.Delete(id); err != nil {
-		return res, fmt.Errorf("moved copy written to %s:%s but removing %s:%s failed: %v", dst.Name, newID, src.Name, id, err)
+		return res, &moveError{ErrMovePartial, fmt.Sprintf("moved copy written to %s:%s but removing %s:%s failed: %v", dst.Name, newID, src.Name, id, err), nil}
 	}
 
 	err = WithMetaLock(src.Root, func(m Meta) (Meta, error) {

@@ -1,6 +1,7 @@
 package wn
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -204,8 +205,8 @@ func TestMoveDropDeps(t *testing.T) {
 }
 
 func TestMoveDeleteFailureReportsDuplicate(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("chmod semantics differ on Windows")
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("chmod semantics differ on Windows / as root")
 	}
 	sr, dr, s, d := moveSetup(t)
 	_ = s.Put(moveItemFixture("aa1111"))
@@ -221,5 +222,45 @@ func TestMoveDeleteFailureReportsDuplicate(t *testing.T) {
 	}
 	if _, err := d.Get("aa1111"); err != nil {
 		t.Error("dst copy missing")
+	}
+}
+
+func TestMoveSentinelErrors(t *testing.T) {
+	sr, dr, s, _ := moveSetup(t)
+	_ = s.Put(moveItemFixture("aa1111", "x"))
+	_ = s.Put(moveItemFixture("x"))
+	_, err := MoveItem(MoveEndpoint{sr, "s"}, MoveEndpoint{dr, "d"}, "aa1111", MoveOptions{})
+	if !errors.Is(err, ErrMoveHasDeps) {
+		t.Errorf("deps err = %v", err)
+	}
+	_ = s.Put(moveItemFixture("cc3333"))
+	cl, _ := s.Get("cc3333")
+	cl.InProgressUntil = time.Now().UTC().Add(time.Hour)
+	if err := s.Put(cl); err != nil {
+		t.Fatal(err)
+	}
+	_, err = MoveItem(MoveEndpoint{sr, "s"}, MoveEndpoint{dr, "d"}, "cc3333", MoveOptions{})
+	if !errors.Is(err, ErrMoveClaimed) {
+		t.Errorf("claimed err = %v", err)
+	}
+}
+
+func TestMoveUnlinkFailureReportsPartial(t *testing.T) {
+	sr, dr, s, d := moveDepsSetup(t)
+	moveBeforeUnlink = func() error { return errors.New("boom") }
+	t.Cleanup(func() { moveBeforeUnlink = nil })
+	_, err := MoveItem(MoveEndpoint{sr, "s"}, MoveEndpoint{dr, "d"}, "aa1111", MoveOptions{DropDeps: true})
+	want := "moved copy written to d:aa1111 but unlinking dependents in s failed: boom; s:aa1111 still exists"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %q", err, want)
+	}
+	if !errors.Is(err, ErrMovePartial) {
+		t.Error("not ErrMovePartial")
+	}
+	if _, err := d.Get("aa1111"); err != nil {
+		t.Error("dst copy missing")
+	}
+	if _, err := s.Get("aa1111"); err != nil {
+		t.Error("src missing")
 	}
 }
