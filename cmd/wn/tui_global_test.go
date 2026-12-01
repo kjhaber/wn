@@ -472,3 +472,28 @@ func TestGlobalTUIMultiStoreWarnsNowhere(t *testing.T) {
 		t.Errorf("stderr output: %q", buf.String())
 	}
 }
+
+func TestGlobalTUIDefaultGroupFirstAndLabeled(t *testing.T) {
+	setupTwoProjects(t)
+	reg, err := wn.LoadRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	multi, err := wn.NewMultiStore(reg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newGlobalTUI(multi, "", wn.Settings{}, tuiState{StatusFilter: tuiFilterActive, GroupMode: tuiGroupModeProject})
+	m.defaultProject = "b"
+	m = loadGlobal(t, m)
+	var first string
+	for _, r := range m.rows {
+		if r.header != "" {
+			first = r.header
+			break
+		}
+	}
+	if !strings.Contains(first, "▼ b (default) (2)") {
+		t.Errorf("first header = %q", first)
+	}
+}

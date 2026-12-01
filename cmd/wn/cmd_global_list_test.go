@@ -217,3 +217,19 @@ func TestNextProjectScopeUnchanged(t *testing.T) {
 		t.Errorf("out = %q", out)
 	}
 }
+
+func TestListGlobalDefaultGroupFirst(t *testing.T) {
+	setupTwoProjects(t)
+	path, err := wn.SettingsPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wn.SettingsSetValue(path, "default_project", "b"); err != nil {
+		t.Fatal(err)
+	}
+	out := runCmd(t, []string{"list"})
+	ia, ib := strings.Index(out, "--- a ---"), strings.Index(out, "--- b ---")
+	if ia < 0 || ib < 0 || ib > ia {
+		t.Fatalf("expected b before a: %q", out)
+	}
+}
