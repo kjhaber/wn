@@ -269,8 +269,6 @@ func newTUI(store wn.Store, root string, settings wn.Settings, currentID string,
 	}
 }
 
-// newGlobalTUI builds a model over all registered projects. The group mode
-// defaults to "project".
 // tuiChooseAction says what the footer chooser will do on confirm.
 type tuiChooseAction int
 
@@ -282,6 +280,8 @@ const (
 // tuiBootstrapChoice is the add-chooser label that creates the inbox project.
 const tuiBootstrapChoice = "inbox (new)"
 
+// newGlobalTUI builds a model over all registered projects. The group mode
+// defaults to "project".
 func newGlobalTUI(multi *wn.MultiStore, homeRoot string, settings wn.Settings, state tuiState) tuiModel {
 	m := newTUI(multi, "", settings, "", state)
 	if state.GroupMode == "" {

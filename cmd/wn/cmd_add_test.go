@@ -160,3 +160,23 @@ func TestAddDefaultUnavailableErrors(t *testing.T) {
 		t.Errorf("inbox was created")
 	}
 }
+
+func TestAddResolvesTargetBeforeEditor(t *testing.T) {
+	setupTwoProjects(t)
+	if err := wn.SetUserDefaultProject("zz"); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(t.TempDir(), "editor-ran")
+	script := filepath.Join(t.TempDir(), "ed.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\ntouch "+marker+"\necho typed > \"$1\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EDITOR", script)
+	_, err := runCmdErr(t, []string{"add"})
+	if err == nil || !strings.Contains(err.Error(), "default project zz is not available") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, serr := os.Stat(marker); serr == nil {
+		t.Errorf("editor was invoked before target resolution")
+	}
+}

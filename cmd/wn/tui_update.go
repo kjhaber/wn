@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -675,9 +676,38 @@ func (m tuiModel) handleChooseKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
 		if m.chooseAction == tuiChooseMove {
 			return m.doMove(choice)
 		}
+		if choice == tuiBootstrapChoice {
+			// Bootstrap before opening the editor so a failure cannot lose typed text.
+			var err error
+			if choice, err = m.bootstrapInbox(); err != nil {
+				m.err = err
+				return m, nil
+			}
+		}
 		return m.openEditorFor(tuiEditorAdd, "", choice)
 	}
 	return m, nil
+}
+
+// bootstrapInbox resolves (creating if needed) the default project, refreshing the
+// model's stores. It returns the project name.
+func (m *tuiModel) bootstrapInbox() (string, error) {
+	dp, err := wn.ResolveDefaultProject()
+	if err != nil {
+		return "", err
+	}
+	reg, err := wn.LoadRegistry()
+	if err != nil {
+		return "", err
+	}
+	multi, err := wn.NewMultiStore(reg, nil)
+	if err != nil {
+		return "", err
+	}
+	m.multi, m.store = multi, multi
+	m.defaultProject = dp.Name
+	m.loadGlobalMeta()
+	return dp.Name, nil
 }
 
 // doMove moves the item chosen in openMoveChooser into the named project.
@@ -698,6 +728,9 @@ func (m tuiModel) doMove(dstName string) (tuiModel, tea.Cmd) {
 		m.err = err
 		return m, nil
 	}
+	if srcName == "" {
+		srcName = srcRoot
+	}
 	reg, err := wn.LoadRegistry()
 	if err != nil {
 		m.err = err
@@ -709,6 +742,11 @@ func (m tuiModel) doMove(dstName string) (tuiModel, tea.Cmd) {
 		return m, nil
 	}
 	res, err := wn.MoveItem(wn.MoveEndpoint{Root: srcRoot, Name: srcName}, wn.MoveEndpoint{Root: dstRoot, Name: dstName}, bare, wn.MoveOptions{})
+	if errors.Is(err, wn.ErrMoveHasDeps) {
+		ids := strings.Join(wn.MoveLinkedIDs(err), ", ")
+		m.err = fmt.Errorf("item %s has dependencies (%s); run 'wn move --drop-deps %s %s' to unlink and move", bare, ids, wn.QualifyID(srcName, bare), dstName)
+		return m, nil
+	}
 	if err != nil {
 		m.err = err
 		return m, nil
@@ -734,25 +772,12 @@ func (m tuiModel) doMove(dstName string) (tuiModel, tea.Cmd) {
 // addInProject creates a new item in the named project (global scope) and makes it that project's current.
 func (m tuiModel) addInProject(project, content string) (tuiModel, tea.Cmd) {
 	if project == tuiBootstrapChoice {
-		dp, err := wn.ResolveDefaultProject()
+		name, err := m.bootstrapInbox()
 		if err != nil {
 			m.err = err
 			return m, nil
 		}
-		reg, err := wn.LoadRegistry()
-		if err != nil {
-			m.err = err
-			return m, nil
-		}
-		multi, err := wn.NewMultiStore(reg, nil)
-		if err != nil {
-			m.err = err
-			return m, nil
-		}
-		m.multi, m.store = multi, multi
-		m.defaultProject = dp.Name
-		project = dp.Name
-		m.loadGlobalMeta()
+		project = name
 	}
 	st, err := m.multi.StoreFor(project)
 	if err != nil {

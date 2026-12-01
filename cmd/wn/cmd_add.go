@@ -30,9 +30,12 @@ func newAddCmd() *cobra.Command {
 }
 
 func runAdd(cmd *cobra.Command, args []string, flags *addFlags) error {
+	cc, project, err := addTargetCtx()
+	if err != nil {
+		return err
+	}
 	msg := flags.message
 	if msg == "" {
-		var err error
 		msg, err = wn.EditWithEditor("")
 		if err != nil {
 			return err
@@ -40,10 +43,6 @@ func runAdd(cmd *cobra.Command, args []string, flags *addFlags) error {
 		if msg == "" {
 			return fmt.Errorf("empty description")
 		}
-	}
-	cc, project, err := addTargetCtx()
-	if err != nil {
-		return err
 	}
 	id, err := wn.GenerateID(cc.Store)
 	if err != nil {
