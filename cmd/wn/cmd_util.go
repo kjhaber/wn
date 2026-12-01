@@ -43,7 +43,7 @@ func newRmCmd() *cobra.Command {
 }
 
 func runRm(cmd *cobra.Command, args []string) error {
-	cc, err := newCmdCtx("")
+	cc, bareIDs, err := newCmdCtxForIDs(args)
 	if err != nil {
 		return err
 	}
@@ -59,7 +59,7 @@ func runRm(cmd *cobra.Command, args []string) error {
 		}
 		idsToRemove = []string{meta.CurrentID}
 	} else {
-		idsToRemove = args
+		idsToRemove = bareIDs
 	}
 
 	meta, err := wn.ReadMeta(cc.Root)
@@ -71,6 +71,8 @@ func runRm(cmd *cobra.Command, args []string) error {
 		if _, err := cc.Store.Get(id); err != nil {
 			return fmt.Errorf("item %s not found", id)
 		}
+	}
+	for _, id := range idsToRemove {
 		if id == meta.CurrentID {
 			clearCurrent = true
 		}

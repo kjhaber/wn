@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"os"
+	"strings"
 
 	"github.com/kjhaber/wn/internal/wn"
 )
@@ -47,6 +49,78 @@ func newCmdCtxForID(idArg string) (*cmdCtx, string, error) {
 		return nil, "", err
 	}
 	return cc, t.ID, nil
+}
+
+// newCmdCtxForIDs resolves several (possibly qualified) id arguments, which
+// must all belong to the same project; otherwise it returns an
+// "items are in different projects" error before anything is touched. Empty
+// strings pass through as "" (meaning "current task") and take the root of the
+// non-empty ids; when every id is empty the root comes from newCmdCtx("").
+func newCmdCtxForIDs(idArgs []string) (*cmdCtx, []string, error) {
+	bare := make([]string, len(idArgs))
+	root := ""
+	for i, arg := range idArgs {
+		if arg == "" {
+			continue
+		}
+		t, err := wn.ResolveTarget(scopeOpts, arg)
+		if err != nil {
+			return nil, nil, err
+		}
+		if root != "" && t.Root != root {
+			return nil, nil, errors.New("items are in different projects")
+		}
+		root = t.Root
+		bare[i] = t.ID
+	}
+	var cc *cmdCtx
+	var err error
+	if root == "" {
+		cc, err = newCmdCtx("")
+	} else {
+		cc, err = buildCmdCtx(root)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	return cc, bare, nil
+}
+
+// resolveRunnerAndID splits launch/do positional args into a runner name and
+// work item id and resolves the context for them. With one unqualified arg it
+// is a runner if the in-scope settings define it, otherwise an id; outside any
+// project a runner-only arg yields wn.ErrNoProjectInScope.
+func resolveRunnerAndID(args []string) (cc *cmdCtx, runnerName, workID string, err error) {
+	switch len(args) {
+	case 2:
+		cc, workID, err = newCmdCtxForID(args[1])
+		return cc, args[0], workID, err
+	case 1:
+		if strings.Contains(args[0], ":") {
+			cc, workID, err = newCmdCtxForID(args[0])
+			return cc, "", workID, err
+		}
+		cc, err = newCmdCtx("")
+		if err == nil {
+			if _, ok := cc.Settings.Runners[args[0]]; ok {
+				return cc, args[0], "", nil
+			}
+			return cc, "", args[0], nil
+		}
+		if !errors.Is(err, wn.ErrNoProjectInScope) {
+			return nil, "", "", err
+		}
+		if us, uerr := wn.ReadSettingsInRoot(""); uerr == nil {
+			if _, ok := us.Runners[args[0]]; ok {
+				return nil, "", "", err
+			}
+		}
+		cc, workID, err = newCmdCtxForID(args[0])
+		return cc, "", workID, err
+	default:
+		cc, err = newCmdCtx("")
+		return cc, "", "", err
+	}
 }
 
 func buildCmdCtx(root string) (*cmdCtx, error) {

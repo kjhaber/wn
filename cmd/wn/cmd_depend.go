@@ -266,15 +266,16 @@ func newDependCmd() *cobra.Command {
 }
 
 func runDependAdd(cmd *cobra.Command, args []string, f *dependAddFlags) error {
-	cc, err := newCmdCtx("")
+	cc, ids, err := newCmdCtxForIDs([]string{f.wid, f.on})
 	if err != nil {
 		return err
 	}
+	widBare, onBare := ids[0], ids[1]
 	meta, err := wn.ReadMeta(cc.Root)
 	if err != nil {
 		return err
 	}
-	id, err := wn.ResolveItemID(meta.CurrentID, f.wid)
+	id, err := wn.ResolveItemID(meta.CurrentID, widBare)
 	if err != nil {
 		return fmt.Errorf("no work item (use --wid or set current task)")
 	}
@@ -291,7 +292,7 @@ func runDependAdd(cmd *cobra.Command, args []string, f *dependAddFlags) error {
 		if f.on == "" {
 			return fmt.Errorf("required flag \"on\" not set")
 		}
-		onID = f.on
+		onID = onBare
 	}
 	items, err := cc.Store.List()
 	if err != nil {
@@ -332,15 +333,16 @@ func runDependInteractive(store wn.Store, root string, excludeID string) (string
 }
 
 func runDependRm(cmd *cobra.Command, args []string, f *dependRmFlags) error {
-	cc, err := newCmdCtx("")
+	cc, ids, err := newCmdCtxForIDs([]string{f.wid, f.on})
 	if err != nil {
 		return err
 	}
+	widBare, onBare := ids[0], ids[1]
 	meta, err := wn.ReadMeta(cc.Root)
 	if err != nil {
 		return err
 	}
-	id, err := wn.ResolveItemID(meta.CurrentID, f.wid)
+	id, err := wn.ResolveItemID(meta.CurrentID, widBare)
 	if err != nil {
 		return fmt.Errorf("no work item (use --wid or set current task)")
 	}
@@ -357,7 +359,7 @@ func runDependRm(cmd *cobra.Command, args []string, f *dependRmFlags) error {
 		if f.on == "" {
 			return fmt.Errorf("required flag \"on\" not set")
 		}
-		onID = f.on
+		onID = onBare
 	}
 	return cc.Store.UpdateItem(id, func(it *wn.Item) (*wn.Item, error) {
 		var newDeps []string

@@ -327,3 +327,133 @@ func TestPickQualified(t *testing.T) {
 		t.Errorf("a current = %q", am.CurrentID)
 	}
 }
+
+func TestDependAddCrossProjectRejected(t *testing.T) {
+	setupTwoProjects(t)
+	_, err := runCmdErr(t, []string{"depend", "add", "--wid", "a:abc123", "--on", "b:def456"})
+	if err == nil || !strings.Contains(err.Error(), "items are in different projects") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestDependAddQualifiedSameProject(t *testing.T) {
+	_, bDir := setupTwoProjects(t)
+	runCmd(t, []string{"depend", "add", "--wid", "b:abc123", "--on", "b:def456"})
+	store, err := wn.NewFileStore(bDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	it, err := store.Get("abc123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(it.DependsOn) != 1 || it.DependsOn[0] != "def456" {
+		t.Errorf("DependsOn = %v", it.DependsOn)
+	}
+	runCmd(t, []string{"depend", "rm", "--wid", "b:abc123", "--on", "b:def456"})
+	it, _ = store.Get("abc123")
+	if len(it.DependsOn) != 0 {
+		t.Errorf("DependsOn after rm = %v", it.DependsOn)
+	}
+}
+
+func TestRmMultipleQualified(t *testing.T) {
+	aDir, bDir := setupTwoProjects(t)
+	_, err := runCmdErr(t, []string{"rm", "a:abc123", "b:def456"})
+	if err == nil || !strings.Contains(err.Error(), "items are in different projects") {
+		t.Fatalf("err = %v", err)
+	}
+	aStore, _ := wn.NewFileStore(aDir)
+	bStore, _ := wn.NewFileStore(bDir)
+	if _, err := aStore.Get("abc123"); err != nil {
+		t.Errorf("a:abc123 should remain: %v", err)
+	}
+	if _, err := bStore.Get("def456"); err != nil {
+		t.Errorf("b:def456 should remain: %v", err)
+	}
+	runCmd(t, []string{"rm", "b:abc123", "b:def456"})
+	for _, id := range []string{"abc123", "def456"} {
+		if _, err := bStore.Get(id); err == nil {
+			t.Errorf("b:%s should be removed", id)
+		}
+	}
+	if _, err := aStore.Get("abc123"); err != nil {
+		t.Errorf("a:abc123 should remain: %v", err)
+	}
+}
+
+func TestLaunchQualifiedOutsideProject(t *testing.T) {
+	_, bDir := setupTwoProjects(t)
+	outside, _ := os.Getwd()
+	execIn(t, bDir, "git", "init")
+	writeFile(t, filepath.Join(bDir, "readme"), "x")
+	execIn(t, bDir, "git", "add", "readme")
+	execIn(t, bDir, "git", "commit", "-m", "init")
+	rec := filepath.Join(t.TempDir(), "cwd.txt")
+	writeLaunchRunnerSettings(t, bDir, "rec", "pwd > "+rec)
+	base := filepath.Join(t.TempDir(), "wts")
+	runCmd(t, []string{"launch", "rec", "b:def456", "--worktree-base", base})
+	if wd, _ := os.Getwd(); wd != outside {
+		t.Errorf("cwd changed")
+	}
+	var data []byte
+	for i := 0; i < 50; i++ {
+		data, _ = os.ReadFile(rec)
+		if len(data) > 0 {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	got, _ := filepath.EvalSymlinks(strings.TrimSpace(string(data)))
+	baseResolved, _ := filepath.EvalSymlinks(base)
+	if got == "" || !strings.HasPrefix(got, baseResolved) {
+		t.Errorf("recorded cwd %q not under worktree base %q", got, baseResolved)
+	}
+	bStore, _ := wn.NewFileStore(bDir)
+	it, err := bStore.Get("def456")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it.InProgressUntil.IsZero() {
+		t.Error("b:def456 should be claimed")
+	}
+}
+
+func TestLaunchRunnerOnlyOutsideProject(t *testing.T) {
+	setupTwoProjects(t)
+	cfg := t.TempDir()
+	reg, rerr := os.ReadFile(filepath.Join(os.Getenv("WN_CONFIG_DIR"), "projects.json"))
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	if err := os.WriteFile(filepath.Join(cfg, "projects.json"), reg, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WN_CONFIG_DIR", cfg)
+	t.Setenv("WN_SETTINGS_USER", "")
+	t.Setenv("WN_SETTINGS_USER_LOCAL", "")
+	body := `{"runners":{"rec":{"cmd":"true"}}}`
+	if err := os.WriteFile(filepath.Join(cfg, "settings.json"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := runCmdErr(t, []string{"launch", "rec"})
+	if !errors.Is(err, wn.ErrNoProjectInScope) {
+		t.Fatalf("err = %v, want ErrNoProjectInScope", err)
+	}
+}
+
+func TestTUIProjectFlagResolvesRoot(t *testing.T) {
+	_, bDir := setupTwoProjects(t)
+	old := scopeOpts
+	defer func() { scopeOpts = old }()
+	scopeOpts = wn.TargetOptions{Project: "b"}
+	got, err := tuiRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := filepath.EvalSymlinks(bDir)
+	g, _ := filepath.EvalSymlinks(got)
+	if g != want {
+		t.Errorf("tuiRoot = %q, want %q", g, want)
+	}
+}
