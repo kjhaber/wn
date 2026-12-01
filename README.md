@@ -124,6 +124,7 @@ A missing file is an empty registry; a malformed file is an error naming the fil
 ```bash
 wn project add                       # register the project containing cwd (name = directory name)
 wn project add ~/src/wn --name wn    # register a path under an explicit name
+# on a linked git worktree, add registers the main checkout
 wn project list [--json]             # name, path, status
 wn project rm wn                     # unregister (files untouched)
 ```
@@ -147,7 +148,7 @@ wn project rm wn                     # unregister (files untouched)
 
 Inside a project with no flags, nothing changes.
 
-**Global scope.** There is no global current task, so a command that would default to the current task fails with `no project in scope; pass <project>:<id> or -p <project>`.
+**Global scope.** There is no global current task, so a command that would default to the current task fails with `no project in scope; pass <project>:<id> or -p <project>`. Global scope currently only resolves a single item by id: `wn list`, `wn next` and `wn tui` outside a project (or with `-g`) fail with that same error. Aggregated list/next/TUI views across projects are planned but not yet available; use `-p NAME` with them meanwhile.
 
 **Multi-id commands** (`rm`, `depend add/rm`) require all ids to be in the same project, otherwise: `items are in different projects`. An omitted `--wid` means the current task of the project in scope (cwd or `-p`) and must be in the same project as the other ids. `wn rm` with several ids checks that all exist before deleting any.
 
