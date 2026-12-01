@@ -48,6 +48,9 @@ wn done abc123 -m "Completed in git commit ca1f722"
 | `wn tag add <tag-name> [--wid <id>]` | Add a tag. Omit `--wid` to use the current task. Use `-i` to pick items with fzf and toggle the tag on each. |
 | `wn tag rm <tag-name> [--wid <id>]` | Remove a tag. Omit `--wid` to use the current task. |
 | `wn tag list [--wid <id>]` | List tags on the work item (one per line). Omit `--wid` to use the current task. |
+| `wn project add [path] [--name n]` | Register a project in the global registry (default: the project containing the current directory) |
+| `wn project rm <name>` | Unregister a project (its files are untouched) |
+| `wn project list [--json]` | List registered projects with name, path, and status |
 | `wn summary` | Show a summary dashboard: aggregate counts by status and by tag. Useful for a quick project health check without scrolling through all items. |
 | `wn list [@view]` | List items (default: undone; dependency order). Status column: undone, blocked, claimed, review, prompt, done, closed, suspend. Use `--review-ready`/`--rr` to list only review items; `--done`, `--all`, `--tag x`, `--json` for machine-readable output; `--sort 'updated:desc,priority,tags'` to sort; `--limit N` and optional `--offset N` for a bounded window; `--group tags` or `--group status` to display items in labeled sections. Pass `@name` to apply a named view from `settings.json` (e.g. `wn list @agent`). |
 | `wn show [id]` | Show a work item (human-readable by default; `--json` for machine-readable; `--plain` for description text only, suitable for pasting into an agent). Omit id for current task. Control fields with `--fields title,body,status,deps,notes,log` or `--all`. |
@@ -105,6 +108,59 @@ Work item IDs are 6-character hex prefixes (e.g. `af1234`). The tool finds the w
 | **suspend** | Deferred—not ready to implement or not sure you want to. Like done (excluded from next/claim) but not retired to closed; use for ideas you might revisit. |
 
 **Review-ready:** When you or an agent runs `wn release`, the item is marked *review-ready*: it stays in the list but is excluded from `wn next` and agent claim so it won't be picked again. Use `wn list --rr` to see review-ready items. Mark it done when work is merged (`wn done` or `wn cleanup set-merged-review-items-done`).
+
+## Multiple projects
+
+`wn` can work across several projects from one machine. Register each project once, then address items from anywhere with a qualified id.
+
+**Registry.** `wn project add|rm|list` manage a registry at `$WN_CONFIG_DIR/projects.json` (default: `<user config dir>/wn/projects.json`, e.g. `~/.config/wn/projects.json`):
+
+```json
+{"projects": {"wn": {"path": "/Users/me/src/wn"}}}
+```
+
+A missing file is an empty registry; a malformed file is an error naming the file. Names must match `^[a-z0-9][a-z0-9._-]*$`; `inbox` is reserved.
+
+```bash
+wn project add                       # register the project containing cwd (name = directory name)
+wn project add ~/src/wn --name wn    # register a path under an explicit name
+# on a linked git worktree, add registers the main checkout
+wn project list [--json]             # name, path, status
+wn project rm wn                     # unregister (files untouched)
+```
+
+**Qualified ids and flags.**
+
+- `<project>:<id>` addresses an item in a registered project, e.g. `wn show wn:abc123`. The id is split on the first `:`.
+- `-p, --project <name>` runs a command against that project. Omitted ids mean that project's current task.
+- `-g, --global` searches every registered project. A bare id is looked up across all of them; if exactly one project has it, it is used. If several do, you get `ambiguous id <id>; use one of: <p1>:<id>, <p2>:<id>` (sorted by project name). If none do: `item <id> not found in any registered project`.
+- `-p` and `-g` cannot be combined (`--project and --global cannot be used together`).
+- All id-taking commands accept qualified ids, including `wn worktree [id]` and `tag --wid`. `wn settings` honours `-p`/`-g` as well (for example `wn -p b settings set verify "make" --scope project` writes b's `.wn/settings.json`).
+
+**Which project is used** (first match wins):
+
+1. A qualified id (`proj:id`)
+2. `-p/--project`
+3. `-g/--global`
+4. `WN_ROOT`
+5. The `.wn/` found by walking up from the current directory
+6. Global scope, automatically, when you are outside any project and the registry is non-empty
+7. Otherwise the usual "no project found" error, with a hint to run `wn project add`
+
+Inside a project with no flags, nothing changes.
+
+**Global scope.** There is no global current task, so a command that would default to the current task fails with `no project in scope; pass <project>:<id> or -p <project>`. Global scope currently only resolves a single item by id: `wn list`, `wn next` and `wn tui` outside a project (or with `-g`) fail with that same error. Aggregated list/next/TUI views across projects are planned but not yet available; use `-p NAME` with them meanwhile.
+
+**Multi-id commands** (`rm`, `depend add/rm`) require all ids to be in the same project, otherwise: `items are in different projects`. An omitted `--wid` means the current task of the project in scope (cwd or `-p`) and must be in the same project as the other ids. `wn rm` with several ids checks that all exist before deleting any.
+
+**Launch from anywhere.** `wn launch` and `wn do` accept qualified ids, so you do not need to be in the project:
+
+```bash
+wn launch tmux-claude wn:abc123
+wn do wn:abc123
+```
+
+`wn tui -p NAME` opens the TUI for that project.
 
 ## Shell completion
 

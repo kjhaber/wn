@@ -47,7 +47,11 @@ Field selection (human-readable mode only):
 }
 
 func runShow(cmd *cobra.Command, args []string, flags *showFlags) error {
-	cc, err := newCmdCtx("")
+	explicitID := ""
+	if len(args) > 0 {
+		explicitID = args[0]
+	}
+	cc, bareID, err := newCmdCtxForID(explicitID)
 	if err != nil {
 		return err
 	}
@@ -55,11 +59,7 @@ func runShow(cmd *cobra.Command, args []string, flags *showFlags) error {
 	if err != nil {
 		return err
 	}
-	explicitID := ""
-	if len(args) > 0 {
-		explicitID = args[0]
-	}
-	id, err := wn.ResolveItemID(meta.CurrentID, explicitID)
+	id, err := wn.ResolveItemID(meta.CurrentID, bareID)
 	if err != nil {
 		return fmt.Errorf("no id provided and no current task; use 'wn pick' or 'wn next'")
 	}
@@ -232,7 +232,11 @@ func newLogCmd() *cobra.Command {
 }
 
 func runLog(cmd *cobra.Command, args []string) error {
-	cc, err := newCmdCtx("")
+	explicitID := ""
+	if len(args) > 0 {
+		explicitID = args[0]
+	}
+	cc, bareID, err := newCmdCtxForID(explicitID)
 	if err != nil {
 		return err
 	}
@@ -240,11 +244,7 @@ func runLog(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	explicitID := ""
-	if len(args) > 0 {
-		explicitID = args[0]
-	}
-	id, err := wn.ResolveItemID(meta.CurrentID, explicitID)
+	id, err := wn.ResolveItemID(meta.CurrentID, bareID)
 	if err != nil {
 		return fmt.Errorf("no id provided and no current task")
 	}
@@ -358,13 +358,21 @@ func newPickCmd() *cobra.Command {
 }
 
 func runPick(cmd *cobra.Command, args []string, flags *pickFlags) error {
-	cc, err := newCmdCtx("")
+	// "-" and "." are not item ids; only a real id argument may be qualified.
+	idArg := ""
+	if len(args) == 1 && args[0] != "-" && args[0] != "." {
+		idArg = args[0]
+	}
+	cc, bareID, err := newCmdCtxForID(idArg)
 	if err != nil {
 		return err
 	}
 
 	if len(args) == 1 {
 		id := args[0]
+		if idArg != "" {
+			id = bareID
+		}
 		if id == "-" {
 			meta, err := wn.ReadMeta(cc.Root)
 			if err != nil {

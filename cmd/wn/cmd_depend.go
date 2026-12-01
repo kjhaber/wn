@@ -61,16 +61,23 @@ func newTagCmd() *cobra.Command {
 	return tagCmd
 }
 
-func resolveTagWid(p *tagPersistFlags) (string, error) {
-	root, err := wn.FindRootForCLI()
+// tagCtx resolves the context (root, meta, store) and item id for the tag
+// subcommands from --wid (which may be qualified) or the current task of the
+// resolved project.
+func tagCtx(p *tagPersistFlags) (*cmdCtx, string, error) {
+	cc, bareID, err := newCmdCtxForID(p.wid)
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
-	meta, err := wn.ReadMeta(root)
+	meta, err := wn.ReadMeta(cc.Root)
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
-	return wn.ResolveItemID(meta.CurrentID, p.wid)
+	id, err := wn.ResolveItemID(meta.CurrentID, bareID)
+	if err != nil {
+		return nil, "", fmt.Errorf("no id provided and no current task")
+	}
+	return cc, id, nil
 }
 
 func runTagAdd(cmd *cobra.Command, args []string, persist *tagPersistFlags, addF *tagAddFlags) error {
@@ -81,11 +88,7 @@ func runTagAdd(cmd *cobra.Command, args []string, persist *tagPersistFlags, addF
 	if err := wn.ValidateTag(tag); err != nil {
 		return err
 	}
-	id, err := resolveTagWid(persist)
-	if err != nil {
-		return fmt.Errorf("no id provided and no current task")
-	}
-	cc, err := newCmdCtx("")
+	cc, id, err := tagCtx(persist)
 	if err != nil {
 		return err
 	}
@@ -161,11 +164,7 @@ func runTagInteractive(args []string) error {
 
 func runTagRm(cmd *cobra.Command, args []string, persist *tagPersistFlags) error {
 	tag := args[0]
-	id, err := resolveTagWid(persist)
-	if err != nil {
-		return fmt.Errorf("no id provided and no current task")
-	}
-	cc, err := newCmdCtx("")
+	cc, id, err := tagCtx(persist)
 	if err != nil {
 		return err
 	}
@@ -184,11 +183,7 @@ func runTagRm(cmd *cobra.Command, args []string, persist *tagPersistFlags) error
 }
 
 func runTagList(cmd *cobra.Command, args []string, persist *tagPersistFlags) error {
-	id, err := resolveTagWid(persist)
-	if err != nil {
-		return fmt.Errorf("no id provided and no current task")
-	}
-	cc, err := newCmdCtx("")
+	cc, id, err := tagCtx(persist)
 	if err != nil {
 		return err
 	}
@@ -270,16 +265,31 @@ func newDependCmd() *cobra.Command {
 	return dependCmd
 }
 
+// dependIDArgs builds the id list for newCmdCtxForIDs. An empty on id (the
+// interactive picker supplies it later from --wid's project) is omitted so it
+// is not treated as "current task of the in-scope project".
+func dependIDArgs(wid, on string) []string {
+	if on == "" {
+		return []string{wid}
+	}
+	return []string{wid, on}
+}
+
 func runDependAdd(cmd *cobra.Command, args []string, f *dependAddFlags) error {
-	cc, err := newCmdCtx("")
+	cc, ids, err := newCmdCtxForIDs(dependIDArgs(f.wid, f.on))
 	if err != nil {
 		return err
+	}
+	widBare := ids[0]
+	onBare := ""
+	if len(ids) > 1 {
+		onBare = ids[1]
 	}
 	meta, err := wn.ReadMeta(cc.Root)
 	if err != nil {
 		return err
 	}
-	id, err := wn.ResolveItemID(meta.CurrentID, f.wid)
+	id, err := wn.ResolveItemID(meta.CurrentID, widBare)
 	if err != nil {
 		return fmt.Errorf("no work item (use --wid or set current task)")
 	}
@@ -296,7 +306,7 @@ func runDependAdd(cmd *cobra.Command, args []string, f *dependAddFlags) error {
 		if f.on == "" {
 			return fmt.Errorf("required flag \"on\" not set")
 		}
-		onID = f.on
+		onID = onBare
 	}
 	items, err := cc.Store.List()
 	if err != nil {
@@ -337,15 +347,20 @@ func runDependInteractive(store wn.Store, root string, excludeID string) (string
 }
 
 func runDependRm(cmd *cobra.Command, args []string, f *dependRmFlags) error {
-	cc, err := newCmdCtx("")
+	cc, ids, err := newCmdCtxForIDs(dependIDArgs(f.wid, f.on))
 	if err != nil {
 		return err
+	}
+	widBare := ids[0]
+	onBare := ""
+	if len(ids) > 1 {
+		onBare = ids[1]
 	}
 	meta, err := wn.ReadMeta(cc.Root)
 	if err != nil {
 		return err
 	}
-	id, err := wn.ResolveItemID(meta.CurrentID, f.wid)
+	id, err := wn.ResolveItemID(meta.CurrentID, widBare)
 	if err != nil {
 		return fmt.Errorf("no work item (use --wid or set current task)")
 	}
@@ -362,7 +377,7 @@ func runDependRm(cmd *cobra.Command, args []string, f *dependRmFlags) error {
 		if f.on == "" {
 			return fmt.Errorf("required flag \"on\" not set")
 		}
-		onID = f.on
+		onID = onBare
 	}
 	return cc.Store.UpdateItem(id, func(it *wn.Item) (*wn.Item, error) {
 		var newDeps []string
@@ -399,7 +414,7 @@ func runRmdependInteractive(store wn.Store, root string, id string) (string, err
 }
 
 func runDependList(cmd *cobra.Command, args []string, f *dependListFlags) error {
-	cc, err := newCmdCtx("")
+	cc, bareID, err := newCmdCtxForID(f.wid)
 	if err != nil {
 		return err
 	}
@@ -407,7 +422,7 @@ func runDependList(cmd *cobra.Command, args []string, f *dependListFlags) error 
 	if err != nil {
 		return err
 	}
-	id, err := wn.ResolveItemID(meta.CurrentID, f.wid)
+	id, err := wn.ResolveItemID(meta.CurrentID, bareID)
 	if err != nil {
 		return fmt.Errorf("no work item (use --wid or set current task)")
 	}

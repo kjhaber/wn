@@ -127,6 +127,10 @@ func findRootMainWhenInLinkedWorktree(cwd string) (string, error) {
 	return mainRepoRoot, nil
 }
 
+// SameRoot reports whether two project root paths refer to the same directory,
+// resolving symlinks (e.g. /tmp vs /private/tmp on macOS).
+func SameRoot(a, b string) bool { return pathsEqualForRoot(a, b) }
+
 func pathsEqualForRoot(a, b string) bool {
 	ea, errA := filepath.EvalSymlinks(a)
 	eb, errB := filepath.EvalSymlinks(b)
@@ -204,4 +208,22 @@ func findRootFrom(dir string) (string, error) {
 		}
 		dir = parent
 	}
+}
+
+// ResolveProjectRoot returns the wn project root for dir (which may be the
+// root or any path beneath it). In a linked git worktree whose main checkout
+// has .wn, the main checkout is returned; otherwise it walks up to find .wn.
+func ResolveProjectRoot(dir string) (string, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	root, err := findRootMainWhenInLinkedWorktree(abs)
+	if err == nil {
+		return root, nil
+	}
+	if !errors.Is(err, ErrNoRoot) {
+		return "", err
+	}
+	return findRootFrom(abs)
 }

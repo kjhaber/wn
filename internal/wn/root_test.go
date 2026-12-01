@@ -400,3 +400,23 @@ func TestFindRoot_GitWorktree_NoWn(t *testing.T) {
 		t.Error("FindRoot() from worktree without .wn: expected error, got nil")
 	}
 }
+
+func TestResolveProjectRoot_linkedWorktreePrefersMain(t *testing.T) {
+	mainRepo := t.TempDir()
+	setupGitRepo(t, mainRepo)
+	if err := InitRoot(mainRepo); err != nil {
+		t.Fatal(err)
+	}
+	worktreeDir := t.TempDir()
+	execIn(t, mainRepo, "git", "worktree", "add", worktreeDir, "-b", "wn-resolve-project-root-test")
+	if err := InitRoot(worktreeDir); err != nil {
+		t.Fatal(err)
+	}
+	root, err := ResolveProjectRoot(worktreeDir)
+	if err != nil {
+		t.Fatalf("ResolveProjectRoot: %v", err)
+	}
+	if !pathsEqualForRoot(root, mainRepo) {
+		t.Errorf("ResolveProjectRoot = %q, want main repo %q", root, mainRepo)
+	}
+}

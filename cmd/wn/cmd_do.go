@@ -59,26 +59,13 @@ func runDo(_ *cobra.Command, args []string, f *doFlags) error {
 		return fmt.Errorf("-n / --max-tasks requires --loop")
 	}
 
-	cc, err := newCmdCtx("")
+	cc, runnerName, workID, err := resolveRunnerAndID(args)
 	if err != nil {
 		return err
 	}
 	ws := cc.Settings.Worktree
 	as := cc.Settings.Agent
 	ns := cc.Settings.Next
-
-	var runnerName, workID string
-	switch len(args) {
-	case 2:
-		runnerName = args[0]
-		workID = args[1]
-	case 1:
-		if _, ok := cc.Settings.Runners[args[0]]; ok {
-			runnerName = args[0]
-		} else {
-			workID = args[0]
-		}
-	}
 
 	if f.next && workID != "" {
 		return fmt.Errorf("use either an id argument or --next, not both")

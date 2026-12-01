@@ -43,7 +43,7 @@ func newRmCmd() *cobra.Command {
 }
 
 func runRm(cmd *cobra.Command, args []string) error {
-	cc, err := newCmdCtx("")
+	cc, bareIDs, err := newCmdCtxForIDs(args)
 	if err != nil {
 		return err
 	}
@@ -59,7 +59,7 @@ func runRm(cmd *cobra.Command, args []string) error {
 		}
 		idsToRemove = []string{meta.CurrentID}
 	} else {
-		idsToRemove = args
+		idsToRemove = bareIDs
 	}
 
 	meta, err := wn.ReadMeta(cc.Root)
@@ -71,6 +71,8 @@ func runRm(cmd *cobra.Command, args []string) error {
 		if _, err := cc.Store.Get(id); err != nil {
 			return fmt.Errorf("item %s not found", id)
 		}
+	}
+	for _, id := range idsToRemove {
 		if id == meta.CurrentID {
 			clearCurrent = true
 		}
@@ -112,7 +114,11 @@ By default, archives are saved under .wn/archive/<id>.json. Use --location to ov
 }
 
 func runArchive(cmd *cobra.Command, args []string, flags *archiveFlags) error {
-	cc, err := newCmdCtx("")
+	idArg := ""
+	if len(args) > 0 {
+		idArg = args[0]
+	}
+	cc, bareID, err := newCmdCtxForID(idArg)
 	if err != nil {
 		return err
 	}
@@ -159,7 +165,7 @@ func runArchive(cmd *cobra.Command, args []string, flags *archiveFlags) error {
 		return nil
 	}
 
-	id = args[0]
+	id = bareID
 	meta, err := wn.ReadMeta(cc.Root)
 	if err != nil {
 		return err
@@ -189,7 +195,11 @@ func newEditCmd() *cobra.Command {
 }
 
 func runEdit(cmd *cobra.Command, args []string) error {
-	cc, err := newCmdCtx("")
+	explicitID := ""
+	if len(args) > 0 {
+		explicitID = args[0]
+	}
+	cc, bareID, err := newCmdCtxForID(explicitID)
 	if err != nil {
 		return err
 	}
@@ -197,11 +207,7 @@ func runEdit(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	explicitID := ""
-	if len(args) > 0 {
-		explicitID = args[0]
-	}
-	id, err := wn.ResolveItemID(meta.CurrentID, explicitID)
+	id, err := wn.ResolveItemID(meta.CurrentID, bareID)
 	if err != nil {
 		return fmt.Errorf("no id provided and no current task")
 	}
@@ -286,7 +292,7 @@ Missing files are created as {} before opening.`,
 }
 
 func runSettingsShow(cmd *cobra.Command, _ []string) error {
-	root, _ := wn.FindRootForCLI()
+	root := settingsRoot()
 	settings, err := wn.ReadSettingsInRoot(root)
 	if err != nil {
 		return err
@@ -300,7 +306,7 @@ func runSettingsShow(cmd *cobra.Command, _ []string) error {
 }
 
 func runSettingsGet(cmd *cobra.Command, args []string) error {
-	root, _ := wn.FindRootForCLI()
+	root := settingsRoot()
 	settings, err := wn.ReadSettingsInRoot(root)
 	if err != nil {
 		return err
@@ -314,7 +320,7 @@ func runSettingsGet(cmd *cobra.Command, args []string) error {
 }
 
 func runSettingsSet(_ *cobra.Command, args []string, scope string) error {
-	root, _ := wn.FindRootForCLI()
+	root := settingsRoot()
 
 	candidates, err := settingsEditCandidates(root)
 	if err != nil {
@@ -369,7 +375,7 @@ func openSettingsFile(path string) error {
 }
 
 func runSettingsEdit(_ *cobra.Command, _ []string, f *settingsEditFlags) error {
-	root, _ := wn.FindRootForCLI()
+	root := settingsRoot()
 	candidates, err := settingsEditCandidates(root)
 	if err != nil {
 		return err
@@ -646,4 +652,14 @@ func runImport(cmd *cobra.Command, args []string, flags *importFlags) error {
 		return wn.ImportReplace(cc.Store, path)
 	}
 	return wn.ImportAppend(cc.Store, path)
+}
+
+// settingsRoot resolves the project root for settings commands, honouring
+// -p/-g and falling back to "" (user settings only) when none is in scope.
+func settingsRoot() string {
+	t, err := wn.ResolveTarget(scopeOpts, "")
+	if err != nil {
+		return ""
+	}
+	return t.Root
 }

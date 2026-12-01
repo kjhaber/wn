@@ -3,6 +3,8 @@ package main
 import (
 	"os"
 	"testing"
+
+	"github.com/kjhaber/wn/internal/wn"
 )
 
 func TestContextFileExists(t *testing.T) {
@@ -12,6 +14,8 @@ func TestContextFileExists(t *testing.T) {
 }
 
 func TestNewCmdCtxNoRoot(t *testing.T) {
+	scopeOpts = wn.TargetOptions{}
+	t.Cleanup(func() { scopeOpts = wn.TargetOptions{} })
 	// Save and restore original WN_ROOT and working directory.
 	origWNRoot := os.Getenv("WN_ROOT")
 	origDir, err := os.Getwd()
@@ -38,6 +42,8 @@ func TestNewCmdCtxNoRoot(t *testing.T) {
 }
 
 func TestNewCmdCtxWithRoot(t *testing.T) {
+	scopeOpts = wn.TargetOptions{}
+	t.Cleanup(func() { scopeOpts = wn.TargetOptions{} })
 	// Save and restore original WN_ROOT and working directory.
 	origWNRoot := os.Getenv("WN_ROOT")
 	origDir, err := os.Getwd()

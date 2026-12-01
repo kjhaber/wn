@@ -1,8 +1,9 @@
 # wn Makefile — formatter, linter, tests, coverage, build
 
 BUILD_DIR := build
-GOLANGCI_LINT_VERSION := v2.11.3
-GOLANGCI_LINT := $(BUILD_DIR)/golangci-lint
+GOLANGCI_LINT_VERSION := v2.15.0
+# Versioned filename so bumping GOLANGCI_LINT_VERSION forces a fresh download
+GOLANGCI_LINT := $(BUILD_DIR)/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
 .PHONY: fmt lint test cover build completions clean all
 
@@ -17,6 +18,7 @@ fmt:
 $(GOLANGCI_LINT):
 	@mkdir -p $(BUILD_DIR)
 	@curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh | sh -s -- -b $(BUILD_DIR) $(GOLANGCI_LINT_VERSION)
+	@mv $(BUILD_DIR)/golangci-lint $(GOLANGCI_LINT)
 
 # Run golangci-lint
 lint: $(GOLANGCI_LINT)

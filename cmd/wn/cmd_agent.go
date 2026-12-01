@@ -181,7 +181,11 @@ func runPrompt(_ *cobra.Command, args []string, f *promptFlags) error {
 			return fmt.Errorf("empty question")
 		}
 	}
-	cc, err := newCmdCtx("")
+	explicitID := ""
+	if len(args) > 0 {
+		explicitID = args[0]
+	}
+	cc, bareID, err := newCmdCtxForID(explicitID)
 	if err != nil {
 		return err
 	}
@@ -189,11 +193,7 @@ func runPrompt(_ *cobra.Command, args []string, f *promptFlags) error {
 	if err != nil {
 		return err
 	}
-	explicitID := ""
-	if len(args) > 0 {
-		explicitID = args[0]
-	}
-	parentID, err := wn.ResolveItemID(meta.CurrentID, explicitID)
+	parentID, err := wn.ResolveItemID(meta.CurrentID, bareID)
 	if err != nil {
 		return fmt.Errorf("no id provided and no current task")
 	}
@@ -260,7 +260,11 @@ Use -m to provide the answer inline, or $EDITOR will be opened.`,
 }
 
 func runRespond(_ *cobra.Command, args []string, f *respondFlags) error {
-	cc, err := newCmdCtx("")
+	explicitID := ""
+	if len(args) > 0 {
+		explicitID = args[0]
+	}
+	cc, bareID, err := newCmdCtxForID(explicitID)
 	if err != nil {
 		return err
 	}
@@ -268,11 +272,7 @@ func runRespond(_ *cobra.Command, args []string, f *respondFlags) error {
 	if err != nil {
 		return err
 	}
-	explicitID := ""
-	if len(args) > 0 {
-		explicitID = args[0]
-	}
-	id, err := wn.ResolveItemID(meta.CurrentID, explicitID)
+	id, err := wn.ResolveItemID(meta.CurrentID, bareID)
 	if err != nil {
 		return fmt.Errorf("no id provided and no current task")
 	}

@@ -200,7 +200,11 @@ func runNoteAdd(cmd *cobra.Command, args []string, f *noteAddFlags) error {
 			}
 		}
 	}
-	cc, err := newCmdCtx("")
+	explicitID := ""
+	if len(args) > 1 {
+		explicitID = args[1]
+	}
+	cc, bareID, err := newCmdCtxForID(explicitID)
 	if err != nil {
 		return err
 	}
@@ -217,11 +221,7 @@ func runNoteAdd(cmd *cobra.Command, args []string, f *noteAddFlags) error {
 	if err != nil {
 		return err
 	}
-	explicitID := ""
-	if len(args) > 1 {
-		explicitID = args[1]
-	}
-	id, err := wn.ResolveItemID(meta.CurrentID, explicitID)
+	id, err := wn.ResolveItemID(meta.CurrentID, bareID)
 	if err != nil {
 		return fmt.Errorf("no id provided and no current task")
 	}
@@ -243,7 +243,13 @@ func runNoteAdd(cmd *cobra.Command, args []string, f *noteAddFlags) error {
 }
 
 func runNoteShow(cmd *cobra.Command, args []string) error {
-	cc, err := newCmdCtx("")
+	// With two args the first is the item id (possibly qualified); with one
+	// arg it is a note name and must never be parsed as a qualified id.
+	idArg := ""
+	if len(args) == 2 {
+		idArg = args[0]
+	}
+	cc, bareID, err := newCmdCtxForID(idArg)
 	if err != nil {
 		return err
 	}
@@ -254,7 +260,7 @@ func runNoteShow(cmd *cobra.Command, args []string) error {
 	var id string
 	var nameArg string
 	if len(args) == 2 {
-		id, nameArg = args[0], args[1]
+		id, nameArg = bareID, args[1]
 	} else {
 		id, err = wn.ResolveItemID(meta.CurrentID, "")
 		if err != nil {
@@ -275,7 +281,11 @@ func runNoteShow(cmd *cobra.Command, args []string) error {
 }
 
 func runNoteList(cmd *cobra.Command, args []string) error {
-	cc, err := newCmdCtx("")
+	explicitID := ""
+	if len(args) > 0 {
+		explicitID = args[0]
+	}
+	cc, bareID, err := newCmdCtxForID(explicitID)
 	if err != nil {
 		return err
 	}
@@ -283,11 +293,7 @@ func runNoteList(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	explicitID := ""
-	if len(args) > 0 {
-		explicitID = args[0]
-	}
-	id, err := wn.ResolveItemID(meta.CurrentID, explicitID)
+	id, err := wn.ResolveItemID(meta.CurrentID, bareID)
 	if err != nil {
 		return fmt.Errorf("no id provided and no current task")
 	}
@@ -302,7 +308,13 @@ func runNoteList(cmd *cobra.Command, args []string) error {
 }
 
 func runNoteEdit(cmd *cobra.Command, args []string, f *noteEditFlags) error {
-	cc, err := newCmdCtx("")
+	// With two args the first is the item id (possibly qualified); with one
+	// arg it is a note name and must never be parsed as a qualified id.
+	idArg := ""
+	if len(args) == 2 {
+		idArg = args[0]
+	}
+	cc, bareID, err := newCmdCtxForID(idArg)
 	if err != nil {
 		return err
 	}
@@ -313,7 +325,7 @@ func runNoteEdit(cmd *cobra.Command, args []string, f *noteEditFlags) error {
 	var id string
 	nameArg := ""
 	if len(args) == 2 {
-		id, nameArg = args[0], args[1]
+		id, nameArg = bareID, args[1]
 	} else {
 		id, err = wn.ResolveItemID(meta.CurrentID, "")
 		if err != nil {
@@ -356,7 +368,13 @@ func runNoteEdit(cmd *cobra.Command, args []string, f *noteEditFlags) error {
 }
 
 func runNoteRm(cmd *cobra.Command, args []string) error {
-	cc, err := newCmdCtx("")
+	// With two args the first is the item id (possibly qualified); with one
+	// arg it is a note name and must never be parsed as a qualified id.
+	idArg := ""
+	if len(args) == 2 {
+		idArg = args[0]
+	}
+	cc, bareID, err := newCmdCtxForID(idArg)
 	if err != nil {
 		return err
 	}
@@ -367,7 +385,7 @@ func runNoteRm(cmd *cobra.Command, args []string) error {
 	var id string
 	nameArg := ""
 	if len(args) == 2 {
-		id, nameArg = args[0], args[1]
+		id, nameArg = bareID, args[1]
 	} else {
 		id, err = wn.ResolveItemID(meta.CurrentID, "")
 		if err != nil {

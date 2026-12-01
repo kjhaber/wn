@@ -542,7 +542,7 @@ func newTUICmd() *cobra.Command {
 }
 
 func runTUI(cmd *cobra.Command, args []string, flags *tuiFlags) error {
-	root, err := wn.FindRootForCLI()
+	root, err := tuiRoot()
 	if err != nil {
 		return err
 	}
@@ -564,4 +564,13 @@ func runTUI(cmd *cobra.Command, args []string, flags *tuiFlags) error {
 		saveTUIState(root, finalM)
 	}
 	return err
+}
+
+// tuiRoot resolves the project root for the TUI, honouring -p/-g.
+func tuiRoot() (string, error) {
+	t, err := wn.ResolveTarget(scopeOpts, "")
+	if err != nil {
+		return "", err
+	}
+	return t.Root, nil
 }
