@@ -230,7 +230,7 @@ func TestMultiStoreSkipsMissing(t *testing.T) {
 	if !strings.Contains(warn.String(), "wn: skipping project b:") {
 		t.Errorf("warn = %q", warn.String())
 	}
-	if !reflect.DeepEqual(m.Skipped(), []string{"b"}) {
+	if !reflect.DeepEqual(m.Skipped(), []string{"b", "c"}) {
 		t.Errorf("skipped = %v", m.Skipped())
 	}
 }

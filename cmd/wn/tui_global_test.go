@@ -32,7 +32,7 @@ func loadGlobal(t *testing.T, m tuiModel) tuiModel {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mm, _ := m.Update(tuiLoadedMsg(items))
+	mm, _ := m.Update(tuiLoadedMsg{items: items})
 	return mm.(tuiModel)
 }
 
@@ -379,5 +379,96 @@ func TestGlobalTUISkippedProjectMessage(t *testing.T) {
 	}
 	if len(m.allItems) == 0 {
 		t.Error("no items")
+	}
+}
+
+func TestGlobalTUISkippedAtStartupSurfaced(t *testing.T) {
+	aDir, bDir := setupTwoProjects(t)
+	_ = aDir
+	if err := os.RemoveAll(filepath.Join(bDir, ".wn")); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := wn.LoadRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	multi, err := wn.NewMultiStore(reg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newGlobalTUI(multi, "", wn.Settings{}, tuiState{StatusFilter: tuiFilterActive, GroupMode: tuiGroupModeProject})
+	mm, _ := m.Update(m.cmdLoad()())
+	m = mm.(tuiModel)
+	if m.msg != "skipped project b: missing" {
+		t.Errorf("msg = %q", m.msg)
+	}
+}
+
+func TestGlobalTUISkippedDoesNotClobberActionMessage(t *testing.T) {
+	m, _, bDir := setupGlobalTUI(t)
+	m = loadGlobal(t, m)
+	if err := os.RemoveAll(filepath.Join(bDir, ".wn")); err != nil {
+		t.Fatal(err)
+	}
+	mm, _ := m.Update(m.cmdLoad()())
+	m = mm.(tuiModel)
+	if m.msg != "skipped project b: missing" {
+		t.Fatalf("msg = %q", m.msg)
+	}
+	m = selectID(t, m, "a:abc123")
+	mm2, _ := m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("x")})
+	m = mm2
+	if !strings.HasPrefix(m.msg, "done:") {
+		t.Fatalf("msg = %q", m.msg)
+	}
+	mm, _ = m.Update(m.cmdLoad()())
+	m = mm.(tuiModel)
+	if !strings.HasPrefix(m.msg, "done:") {
+		t.Errorf("done message clobbered: %q", m.msg)
+	}
+}
+
+func TestGlobalTUISkippedMessageReappearsWhenSetChanges(t *testing.T) {
+	m, aDir, bDir := setupGlobalTUI(t)
+	m = loadGlobal(t, m)
+	if err := os.RemoveAll(filepath.Join(bDir, ".wn")); err != nil {
+		t.Fatal(err)
+	}
+	mm, _ := m.Update(m.cmdLoad()())
+	m = mm.(tuiModel)
+	m.msg = "done: x"
+	if err := os.RemoveAll(filepath.Join(aDir, ".wn")); err != nil {
+		t.Fatal(err)
+	}
+	mm, _ = m.Update(m.cmdLoad()())
+	m = mm.(tuiModel)
+	if m.msg != "skipped project a, b: missing" {
+		t.Errorf("msg = %q", m.msg)
+	}
+}
+
+func TestGlobalTUIMultiStoreWarnsNowhere(t *testing.T) {
+	var buf strings.Builder
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stderr
+	os.Stderr = w
+	_, bDir := setupTwoProjects(t)
+	reg, _ := wn.LoadRegistry()
+	multi, _ := wn.NewMultiStore(reg, os.Stderr)
+	multi.SetWarn(nil)
+	if err := os.RemoveAll(filepath.Join(bDir, ".wn")); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = multi.List()
+	os.Stderr = old
+	_ = w.Close()
+	b := make([]byte, 100)
+	n, _ := r.Read(b)
+	buf.Write(b[:n])
+	if buf.Len() != 0 {
+		t.Errorf("stderr output: %q", buf.String())
 	}
 }

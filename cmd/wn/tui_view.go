@@ -320,7 +320,7 @@ func tuiHelpContent() string {
 	b.WriteString("  [↑/k]  move up             [↓/j]  move down\n")
 	b.WriteString("  [PgUp/PgDn]  scroll detail pane\n")
 	b.WriteString("\nGrouping:\n")
-	b.WriteString("  [g]  cycle group mode (status → tags → none)\n")
+	b.WriteString("  [g]  cycle group mode (project → status → tags → none in all-projects view)\n")
 	b.WriteString("  [p]  toggle project / all projects\n")
 	b.WriteString("  [Space]  collapse/expand group\n")
 	b.WriteString("\n  [?]  toggle this help     [q]  quit\n")

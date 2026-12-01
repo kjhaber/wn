@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -20,7 +21,7 @@ func projectTUIFor(t *testing.T, root, name string) tuiModel {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mm, _ := m.Update(tuiLoadedMsg(items))
+	mm, _ := m.Update(tuiLoadedMsg{items: items})
 	return mm.(tuiModel)
 }
 
@@ -160,5 +161,53 @@ func TestToggleScopeProjectToGlobalKeepsCursorWithoutProjectName(t *testing.T) {
 	}
 	if m.msg != "" {
 		t.Errorf("unexpected msg %q", m.msg)
+	}
+}
+
+func TestLaunchSpecProjectScopeAfterToggle(t *testing.T) {
+	m, _, _ := setupGlobalTUI(t)
+	m = loadGlobal(t, m)
+	m = selectID(t, m, "b:def456")
+	m = pressP(m)
+	if m.global || m.projectName != "b" {
+		t.Fatalf("global=%v project=%q err=%v", m.global, m.projectName, m.err)
+	}
+	args, _ := m.launchSpec("def456")
+	if len(args) != 2 || args[0] != "launch" || args[1] != "b:def456" {
+		t.Errorf("args = %v", args)
+	}
+}
+
+func TestLaunchSpecUnregisteredProjectUsesRootDir(t *testing.T) {
+	aDir, _ := setupTwoProjects(t)
+	m := projectTUIFor(t, aDir, "")
+	args, dir := m.launchSpec("abc123")
+	if len(args) != 2 || args[1] != "abc123" {
+		t.Errorf("args = %v", args)
+	}
+	if dir != aDir {
+		t.Errorf("dir = %q, want %q", dir, aDir)
+	}
+}
+
+func TestStaleLoadIgnoredAfterScopeToggle(t *testing.T) {
+	m, _, _ := setupGlobalTUI(t)
+	m = loadGlobal(t, m)
+	m = selectID(t, m, "b:def456")
+	stale := m.cmdLoad() // started in global scope
+	m = pressP(m)
+	if m.global {
+		t.Fatal("still global")
+	}
+	before := len(m.allItems)
+	mm, _ := m.Update(stale())
+	m = mm.(tuiModel)
+	if len(m.allItems) != before {
+		t.Fatalf("items changed: %d -> %d", before, len(m.allItems))
+	}
+	for _, it := range m.allItems {
+		if strings.Contains(it.ID, ":") {
+			t.Errorf("qualified id %s leaked into project scope", it.ID)
+		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
 )
 
 // QualifyID returns "<project>:<id>".
@@ -30,7 +31,9 @@ type multiProject struct {
 // (and depends_on entries) are qualified as "<project>:<id>".
 type MultiStore struct {
 	projects []multiProject // sorted by name
-	skipped  []string
+	mu       sync.Mutex
+	skipped  []string // skipped at construction
+	vanished []string // found missing by the most recent List
 	warn     io.Writer
 }
 
@@ -43,7 +46,7 @@ func NewMultiStore(reg *Registry, warn io.Writer) (*MultiStore, error) {
 	m := &MultiStore{warn: warn}
 	for _, ps := range reg.List() {
 		if ps.Status == "missing" {
-			m.skip(ps.Name, ps.Path)
+			m.skipped = append(m.skipped, m.skip(ps.Name, ps.Path))
 			continue
 		}
 		s, err := NewFileStore(ps.Path)
@@ -55,9 +58,22 @@ func NewMultiStore(reg *Registry, warn io.Writer) (*MultiStore, error) {
 	return m, nil
 }
 
-func (m *MultiStore) skip(name, path string) {
-	_, _ = fmt.Fprintf(m.warn, "wn: skipping project %s: %s has no .wn\n", name, path)
-	m.skipped = append(m.skipped, name)
+func (m *MultiStore) skip(name, path string) string {
+	m.mu.Lock()
+	w := m.warn
+	m.mu.Unlock()
+	_, _ = fmt.Fprintf(w, "wn: skipping project %s: %s has no .wn\n", name, path)
+	return name
+}
+
+// SetWarn replaces the writer for skipped-project warnings (nil discards).
+func (m *MultiStore) SetWarn(w io.Writer) {
+	if w == nil {
+		w = io.Discard
+	}
+	m.mu.Lock()
+	m.warn = w
+	m.mu.Unlock()
 }
 
 // Root returns "" because a MultiStore has no single root.
@@ -72,8 +88,17 @@ func (m *MultiStore) Projects() []string {
 	return names
 }
 
-// Skipped returns project names skipped at construction or by the most recent List.
-func (m *MultiStore) Skipped() []string { return m.skipped }
+// Skipped returns the names of all currently unavailable projects: those skipped
+// at construction plus those found missing by the most recent List, sorted.
+func (m *MultiStore) Skipped() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []string
+	out = append(out, m.skipped...)
+	out = append(out, m.vanished...)
+	sort.Strings(out)
+	return out
+}
 
 func (m *MultiStore) find(project string) (*multiProject, error) {
 	for i := range m.projects {
@@ -147,11 +172,11 @@ func stripItem(project string, it *Item) (*Item, error) {
 // List returns all items from all available projects with qualified ids,
 // projects in name order. A project whose .wn vanished is skipped with a warning.
 func (m *MultiStore) List() ([]*Item, error) {
-	m.skipped = nil
+	var vanished []string
 	var out []*Item
 	for _, p := range m.projects {
 		if info, err := os.Stat(filepath.Join(p.root, ".wn")); err != nil || !info.IsDir() {
-			m.skip(p.name, p.root)
+			vanished = append(vanished, m.skip(p.name, p.root))
 			continue
 		}
 		items, err := p.store.List()
@@ -163,6 +188,9 @@ func (m *MultiStore) List() ([]*Item, error) {
 			out = append(out, qualifyItem(p.name, it))
 		}
 	}
+	m.mu.Lock()
+	m.vanished = vanished
+	m.mu.Unlock()
 	return out, nil
 }
 

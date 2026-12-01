@@ -20,7 +20,11 @@ const (
 	tuiEditorRespond
 )
 
-type tuiLoadedMsg []*wn.Item
+type tuiLoadedMsg struct {
+	items   []*wn.Item
+	skipped []string // unavailable projects at load time (global scope)
+	gen     int      // scope generation the load was started in
+}
 type tuiEditorMsg struct {
 	action  tuiEditorAction
 	tmpFile string
@@ -59,13 +63,22 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(m.cmdLoad(), tuiWatchCmd(m.watchCh))
 
 	case tuiLoadedMsg:
+		if msg.gen != m.scopeGen {
+			return m, nil // stale load from before a scope toggle
+		}
 		selectedID := ""
 		if it := m.selected(); it != nil {
 			selectedID = it.ID
 		}
-		m.allItems = []*wn.Item(msg)
-		if m.multi != nil && len(m.multi.Skipped()) > 0 {
-			m.msg = "skipped project " + strings.Join(m.multi.Skipped(), ", ") + ": missing"
+		m.allItems = msg.items
+		if len(msg.skipped) > 0 {
+			text := "skipped project " + strings.Join(msg.skipped, ", ") + ": missing"
+			if text != m.lastSkippedMsg || m.msg == "" {
+				m.msg = text
+			}
+			m.lastSkippedMsg = text
+		} else {
+			m.lastSkippedMsg = ""
 		}
 		m.blockedSet = wn.BlockedSet(m.allItems)
 		m.applyFilter()
@@ -308,7 +321,9 @@ func (m tuiModel) cmdLaunch(id string) tea.Cmd {
 		if err != nil {
 			exe = "wn"
 		}
-		cmd := exec.Command(exe, tuiLaunchArgs(id)...)
+		args, dir := m.launchSpec(id)
+		cmd := exec.Command(exe, args...)
+		cmd.Dir = dir
 		err = cmd.Run()
 		return tuiLaunchMsg{id: id, err: err}
 	}
@@ -496,6 +511,19 @@ func tuiSplitArgs(s string) []string {
 
 // tuiLaunchArgs returns the CLI arguments used to launch an item (id may be qualified).
 func tuiLaunchArgs(id string) []string { return []string{"launch", id} }
+
+// launchSpec returns the launch arguments and working directory for an item.
+// In project scope the subprocess must resolve the right project regardless of
+// the TUI process cwd: registered projects get a qualified id, others run in m.root.
+func (m tuiModel) launchSpec(id string) (args []string, dir string) {
+	if m.global {
+		return tuiLaunchArgs(id), ""
+	}
+	if m.projectName != "" {
+		return tuiLaunchArgs(wn.QualifyID(m.projectName, id)), ""
+	}
+	return tuiLaunchArgs(id), m.root
+}
 
 // metaRootFor returns the root whose meta owns the item, the bare id, and the
 // project name (empty in project scope).

@@ -85,6 +85,7 @@ func (m tuiModel) toProjectToGlobal() (tuiModel, tea.Cmd) {
 		GroupMode:    tuiGroupModeProject,
 	})
 	n.width, n.height, n.vp, n.vpReady = m.width, m.height, m.vp, m.vpReady
+	n.scopeGen = m.scopeGen + 1
 	n.watchCh = m.watchCh
 	n.showHelp = m.showHelp
 	if n.homeRoot == "" {
@@ -151,6 +152,7 @@ func (m tuiModel) toGlobalToProject() (tuiModel, tea.Cmd) {
 	n.projectName = name
 	n.homeRoot = m.homeRoot
 	n.width, n.height, n.vp, n.vpReady = m.width, m.height, m.vp, m.vpReady
+	n.scopeGen = m.scopeGen + 1
 	n.watchCh = m.watchCh
 	n.showHelp = m.showHelp
 	if err := n.reloadItems(); err != nil {

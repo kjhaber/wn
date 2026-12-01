@@ -216,6 +216,9 @@ type tuiModel struct {
 	currentIDs   map[string]string // per-project current (bare) ids in global scope
 	projectWidth int               // widest project name, for row prefixes
 
+	scopeGen       int    // incremented on scope toggle; stale loads are ignored
+	lastSkippedMsg string // last skipped-project message shown
+
 	choosing       bool   // global scope: add-project chooser is open
 	chooseIdx      int    // index into multi.Projects() while choosing
 	lastAddProject string // project last added to via the chooser
@@ -275,13 +278,18 @@ func (m tuiModel) Init() tea.Cmd {
 }
 
 func (m tuiModel) cmdLoad() tea.Cmd {
+	gen := m.scopeGen
 	return func() tea.Msg {
 		items, err := m.store.List()
 		if err != nil {
 			return tuiErrMsg{err}
 		}
+		var skipped []string
+		if m.multi != nil {
+			skipped = m.multi.Skipped()
+		}
 		spec := wn.SortSpecFromSettings(m.settings)
-		return tuiLoadedMsg(wn.ApplySort(items, spec))
+		return tuiLoadedMsg{items: wn.ApplySort(items, spec), skipped: skipped, gen: gen}
 	}
 }
 
@@ -672,6 +680,10 @@ func runTUI(cmd *cobra.Command, args []string, flags *tuiFlags) error {
 		reg = &wn.Registry{Projects: map[string]wn.RegistryEntry{}}
 	}
 	m.watchCh = tuiStartWatcher(tuiWatchDirs(homeRoot, reg)...)
+	// Warnings on stderr would corrupt the alt-screen; the TUI surfaces skips itself.
+	if m.multi != nil {
+		m.multi.SetWarn(nil)
+	}
 	finalModel, err := tea.NewProgram(m, tea.WithAltScreen()).Run()
 	if finalM, ok := finalModel.(tuiModel); ok {
 		if finalM.global {
