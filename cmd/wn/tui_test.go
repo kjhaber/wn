@@ -574,7 +574,7 @@ func TestHandleKey_QuestionMark_TogglesHelp(t *testing.T) {
 
 func TestTUIHelpContent_ContainsAllShortcuts(t *testing.T) {
 	content := tuiHelpContent()
-	shortcuts := []string{"a", "e", "x", "u", "-", "D", "r", ">", "/", "#", "f", "g", "p", "q"}
+	shortcuts := []string{"a", "e", "x", "u", "-", "D", "r", ">", "/", "#", "f", "g", "p", "m", "q"}
 	for _, s := range shortcuts {
 		if !strings.Contains(content, "["+s+"]") {
 			t.Errorf("help content missing shortcut [%s]", s)

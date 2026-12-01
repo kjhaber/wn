@@ -53,7 +53,7 @@ func newRootCmd() *cobra.Command {
 		newDoneCmd(), newUndoneCmd(), newStatusCmd(), newClaimCmd(), newReleaseCmd(), newReviewReadyCmd(), newCleanupCmd(),
 		newLogCmd(), newShowCmd(), newNextCmd(), newPickCmd(), newMCPCmd(), newDoCmd(), newLaunchCmd(), newWorktreeSetupCmd(),
 		newSettingsCmd(), newVerifyCmd(), newExportCmd(), newImportCmd(), newListCmd(), newNoteCmd(), newTUICmd(),
-		newPromptCmd(), newRespondCmd(), newSummaryCmd(), newMergeCmd(), newRepoRootCmd(), newProjectCmd(),
+		newPromptCmd(), newRespondCmd(), newSummaryCmd(), newMergeCmd(), newRepoRootCmd(), newProjectCmd(), newMoveCmd(),
 	)
 	root.CompletionOptions.DisableDefaultCmd = false
 	return root

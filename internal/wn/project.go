@@ -11,9 +11,6 @@ import (
 	"strings"
 )
 
-// ReservedInboxName is a project name reserved for the inbox.
-const ReservedInboxName = "inbox"
-
 var projectNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
 
 // RegistryEntry is one registered project.
@@ -118,11 +115,8 @@ func SaveRegistry(r *Registry) error {
 	return nil
 }
 
-// ValidateProjectName checks that name is a legal, non-reserved project name.
+// ValidateProjectName checks that name is a legal project name.
 func ValidateProjectName(name string) error {
-	if name == ReservedInboxName {
-		return fmt.Errorf("project name %q is reserved", name)
-	}
 	if !projectNameRe.MatchString(name) {
 		return fmt.Errorf("invalid project name %q: must match %s", name, projectNameRe.String())
 	}
@@ -201,4 +195,29 @@ func (r *Registry) List() []ProjectStatus {
 		out = append(out, ProjectStatus{Name: n, Path: p, Status: status})
 	}
 	return out
+}
+
+// NameForRoot returns the registered name for root, or "" if not registered.
+func (r *Registry) NameForRoot(root string) string {
+	for _, n := range r.names() {
+		if pathsEqualForRoot(r.Projects[n].Path, root) {
+			return n
+		}
+	}
+	return ""
+}
+
+// AvailableRoot returns the root of a registered project, erroring if the name
+// is unknown or its path no longer has a .wn directory.
+func (r *Registry) AvailableRoot(name string) (string, error) {
+	root, err := r.Lookup(name)
+	if err != nil {
+		return "", err
+	}
+	for _, ps := range r.List() {
+		if ps.Name == name && ps.Status == "missing" {
+			return "", fmt.Errorf("project %q path %s has no .wn (project missing)", name, ps.Path)
+		}
+	}
+	return root, nil
 }

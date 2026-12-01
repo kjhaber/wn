@@ -75,16 +75,17 @@ type RunnerConfig struct {
 
 // Settings is the user's wn configuration (e.g. ~/.config/wn/settings.json).
 type Settings struct {
-	Sort     string                  `json:"sort,omitempty"`     // e.g. "updated:desc,priority,tags"
-	Picker   string                  `json:"picker,omitempty"`   // interactive picker: "fzf", "numbered", or "" (auto-detect)
-	Verify   string                  `json:"verify,omitempty"`   // command to run for 'wn verify', e.g. "make all"
-	Runners  map[string]RunnerConfig `json:"runners,omitempty"`  // named agent profiles, e.g. "claude", "cursor"
-	Next     NextSettings            `json:"next,omitempty"`     // defaults for next-item selection
-	Worktree WorktreeSettings        `json:"worktree,omitempty"` // defaults for worktree setup
-	Agent    AgentSettings           `json:"agent,omitempty"`    // defaults for agent runs (wn do, wn launch)
-	Cleanup  CleanupSettings         `json:"cleanup,omitempty"`  // options for cleanup subcommands
-	Show     ShowSettings            `json:"show,omitempty"`     // defaults for wn show / bare wn
-	Views    map[string]string       `json:"views,omitempty"`    // named filter+sort+group combos, e.g. "agent" = "--tag agent --sort priority"
+	Sort           string                  `json:"sort,omitempty"`            // e.g. "updated:desc,priority,tags"
+	Picker         string                  `json:"picker,omitempty"`          // interactive picker: "fzf", "numbered", or "" (auto-detect)
+	Verify         string                  `json:"verify,omitempty"`          // command to run for 'wn verify', e.g. "make all"
+	Runners        map[string]RunnerConfig `json:"runners,omitempty"`         // named agent profiles, e.g. "claude", "cursor"
+	Next           NextSettings            `json:"next,omitempty"`            // defaults for next-item selection
+	Worktree       WorktreeSettings        `json:"worktree,omitempty"`        // defaults for worktree setup
+	Agent          AgentSettings           `json:"agent,omitempty"`           // defaults for agent runs (wn do, wn launch)
+	Cleanup        CleanupSettings         `json:"cleanup,omitempty"`         // options for cleanup subcommands
+	Show           ShowSettings            `json:"show,omitempty"`            // defaults for wn show / bare wn
+	DefaultProject string                  `json:"default_project,omitempty"` // registered project that receives global capture (user-level only)
+	Views          map[string]string       `json:"views,omitempty"`           // named filter+sort+group combos, e.g. "agent" = "--tag agent --sort priority"
 }
 
 // NextSettings controls how the next work item is selected.
@@ -191,6 +192,9 @@ func MergeSettings(user, project Settings) Settings {
 	}
 	if project.Verify != "" {
 		out.Verify = project.Verify
+	}
+	if project.DefaultProject != "" {
+		out.DefaultProject = project.DefaultProject
 	}
 	out.Runners = mergeRunners(user.Runners, project.Runners)
 	out.Next = mergeNext(user.Next, project.Next)

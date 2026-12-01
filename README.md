@@ -42,15 +42,16 @@ wn done abc123 -m "Completed in git commit ca1f722"
 |--------|-------------|
 | `wn` | Show current task (or suggest `wn pick` / `wn next`) |
 | `wn init` | Create `.wn/` in the current directory |
-| `wn add -m "..."` | Add a work item (use `-t tag` for tags; omit `-m` to use `$EDITOR`) |
+| `wn add -m "..."` | Add a work item (use `-t tag` for tags; omit `-m` to use `$EDITOR`). Outside a project, or with `-g`, adds to the `default_project` (bootstrapping an `inbox` project if unset); `-p NAME` targets a specific project |
 | `wn rm [id ...]` | Remove work item(s). Omit id to remove the current task; pass one or more ids to remove those directly. |
 | `wn edit <id>` | Edit description in `$EDITOR` |
 | `wn tag add <tag-name> [--wid <id>]` | Add a tag. Omit `--wid` to use the current task. Use `-i` to pick items with fzf and toggle the tag on each. |
 | `wn tag rm <tag-name> [--wid <id>]` | Remove a tag. Omit `--wid` to use the current task. |
 | `wn tag list [--wid <id>]` | List tags on the work item (one per line). Omit `--wid` to use the current task. |
-| `wn project add [path] [--name n]` | Register a project in the global registry (default: the project containing the current directory) |
-| `wn project rm <name>` | Unregister a project (its files are untouched) |
-| `wn project list [--json]` | List registered projects with name, path, and status |
+| `wn project add [path] [--name n] [--default]` | Register a project in the global registry (default: the project containing the current directory); `--default` also sets it as `default_project` |
+| `wn project rm <name>` | Unregister a project (its files are untouched); clears `default_project` if it was the default |
+| `wn project list [--json]` | List registered projects with name, path, and status; the default project is marked `name*` (`"default": true` in JSON) |
+| `wn move <id> <project> [--drop-deps]` | Move an item to another registered project (keeps the id unless it collides; refuses claimed items and items with dependencies unless `--drop-deps`) |
 | `wn summary` | Show a summary dashboard: aggregate counts by status and by tag. Useful for a quick project health check without scrolling through all items. |
 | `wn list [@view]` | List items (default: undone; dependency order). Status column: undone, blocked, claimed, review, prompt, done, closed, suspend. Use `--review-ready`/`--rr` to list only review items; `--done`, `--all`, `--tag x`, `--json` for machine-readable output; `--sort 'updated:desc,priority,tags'` to sort; `--limit N` and optional `--offset N` for a bounded window; `--group tags`, `--group status` or (global scope) `--group project` to display items in labeled sections; `--no-group` disables the default per-project grouping in global scope. Pass `@name` to apply a named view from `settings.json` (e.g. `wn list @agent`). |
 | `wn show [id]` | Show a work item (human-readable by default; `--json` for machine-readable; `--plain` for description text only, suitable for pasting into an agent). Omit id for current task. Control fields with `--fields title,body,status,deps,notes,log` or `--all`. |
@@ -119,7 +120,7 @@ Work item IDs are 6-character hex prefixes (e.g. `af1234`). The tool finds the w
 {"projects": {"wn": {"path": "/Users/me/src/wn"}}}
 ```
 
-A missing file is an empty registry; a malformed file is an error naming the file. Names must match `^[a-z0-9][a-z0-9._-]*$`; `inbox` is reserved.
+A missing file is an empty registry; a malformed file is an error naming the file. Names must match `^[a-z0-9][a-z0-9._-]*$`; `inbox` is an ordinary name (the auto-created default project uses it).
 
 ```bash
 wn project add                       # register the project containing cwd (name = directory name)
@@ -151,6 +152,10 @@ Inside a project with no flags, nothing changes.
 
 **Global scope.** There is no global current task, so a command that would default to the current task fails with `no project in scope; pass <project>:<id> or -p <project>`. `wn list -g` (or `wn list` outside any project) lists items from all registered projects, with ids shown qualified (`proj:id`). By default the output is grouped by project under `--- proj ---` headers; use `--no-group` for a flat list, or `--group status|tags|project` to choose the grouping (`--group project` requires global scope). With `--json`, each item carries a `project` field and a qualified `id`. Projects whose directory has lost its `.wn` are skipped with a warning on stderr. `wn next -g` (or `wn next` outside any project) picks the next undone item across all registered projects (dependency order, `--tag` honoured), prints its qualified id, and sets it as current in its own project; `--claim` works too.
 
+**Triage with `wn move`.** `wn move <id> <project>` moves an item from the project it is in (bare ids work outside a project; `proj:id` works anywhere) to another registered project, printing `moved b:def456 → a:def456`. The id is kept unless the destination already has that id, in which case a new id is assigned and a second line says `id changed: abc123 already exists in a`. Claimed items cannot be moved (release them first). Items with dependencies or dependents are refused (`item X has dependencies (Y); use --drop-deps to unlink and move`); pass `--drop-deps` to unlink them and move, which also prints `unlinked: <ids>` listing the removed links. Notes such as `duplicate-of`, `wn:branch`, and `wn:commit` are copied as-is and not rewritten, so they may refer to ids or branches in the old project.
+
+**Capturing from anywhere.** `wn add` run outside any project (or with `-g`) writes to the *default project*, named by the `default_project` setting. When `default_project` is unset, the first such `wn add` bootstraps an ordinary project called `inbox` in the wn config dir (`$WN_CONFIG_DIR/inbox`, default `~/.config/wn/inbox`), registers it, sets `default_project: inbox`, and prints a notice on stderr. Output ids are qualified (`added entry inbox:abc123`) whenever the item lands outside the project you are in. If the default project is not registered or its path is missing, `wn add` fails with a message naming the fix (`wn settings set default_project <name>`) rather than creating anything; `-p <name>` always overrides. `default_project` is read only from user-level settings (a project's `.wn/settings.json` never affects it).
+
 **Multi-id commands** (`rm`, `depend add/rm`) require all ids to be in the same project, otherwise: `items are in different projects`. An omitted `--wid` means the current task of the project in scope (cwd or `-p`) and must be in the same project as the other ids. `wn rm` with several ids checks that all exist before deleting any.
 
 **Launch from anywhere.** `wn launch` and `wn do` accept qualified ids, so you do not need to be in the project:
@@ -160,7 +165,7 @@ wn launch tmux-claude wn:abc123
 wn do wn:abc123
 ```
 
-**Global TUI.** `wn tui` opens the TUI for the project you are in; run it outside any project, or with `-g`, to see all registered projects at once, and use `wn tui -p NAME` for a specific project. Press `p` inside the TUI to toggle between the current project and global scope. In global scope items are grouped by project (`g` cycles project, status, tags, none), ids are shown qualified, and each project has its own current item, marked with a star. Actions (`enter` to set current, `e` edit, `x` done, `>` launch, etc.) act on the selected item's own project, and `>` runs the launch command in that item's project directory. `a` (add) first shows a chooser line, `add to: <name>`; use left/right (or `h`/`l`) to pick a project, `enter` to confirm and `esc` to cancel. The chooser defaults to the project you last added to, else the project you started in, else the first registered project. Global TUI state (group mode, filters) is stored in the wn config dir (`$WN_CONFIG_DIR`, default `~/.config/wn`) as `tui-state.json`.
+**Global TUI.** `wn tui` opens the TUI for the project you are in; run it outside any project, or with `-g`, to see all registered projects at once, and use `wn tui -p NAME` for a specific project. Press `p` inside the TUI to toggle between the current project and global scope. In global scope items are grouped by project (`g` cycles project, status, tags, none), ids are shown qualified, and each project has its own current item, marked with a star. Actions (`enter` to set current, `e` edit, `x` done, `>` launch, etc.) act on the selected item's own project, and `>` runs the launch command in that item's project directory. `a` (add) first shows a chooser line, `add to: <name>`; use left/right (or `h`/`l`) to pick a project, `enter` to confirm and `esc` to cancel. The chooser lists the default project (`default_project`) first and preselects the project you last added to, else the default project, else the project you started in, else the first choice. When no default is set and no `inbox` project exists, the first choice is `inbox (new)`: confirming it creates the inbox project, registers it, sets it as `default_project` and adds the item there. `m` (move) opens the same chooser with `move to: <name>`, listing every other available project (default first); `enter` moves the selected item (like `wn move`, refused if the item has dependencies, with a message suggesting `wn move --drop-deps <src>:<id> <dst>`, or if it is claimed, with a message to release it first) and shows `moved <src>:<id> → <dst>:<newid>`. In project scope the item leaves the list; in global scope the cursor follows it to its new project. Global TUI state (group mode, filters) is stored in the wn config dir (`$WN_CONFIG_DIR`, default `~/.config/wn`) as `tui-state.json`.
 
 ## Shell completion
 
@@ -272,6 +277,7 @@ Missing files are silently skipped. Use `wn settings show` to see the merged eff
 |-----|-------------|
 | `sort` | Default sort order for `wn list`, `wn pick`, and interactive lists. See [Sort order](#sort-order). |
 | `picker` | Interactive picker: `"fzf"` (always use fzf), `"numbered"` (always use numbered list), or omit for auto-detect (fzf if in PATH). Overridden by `--picker` flag or `WN_PICKER` env var. |
+| `default_project` | Name of the registered project that receives `wn add` when no project is in scope (user-level settings only; auto-set to `inbox` on first global add). |
 | `verify` | Shell command to run for `wn verify` (e.g. `"make all"`, `"npm test"`). Set at project level for project-specific build/test commands. |
 | `next.tag` | Only consider items with this tag when selecting the next item (`wn next`, `wn worktree --next`, `wn do --next/--loop`). Overridden by `--tag` flag. |
 | `worktree.base` | Base directory for git worktrees. Default: parent of the main worktree. |

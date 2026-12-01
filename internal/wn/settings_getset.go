@@ -111,3 +111,47 @@ func navigateSet(m map[string]any, parts []string, value any) {
 	}
 	navigateSet(nested, parts[1:], value)
 }
+
+// SettingsDeleteValue removes a dot-notation key from the settings file at path.
+// A missing file or missing key is a no-op.
+func SettingsDeleteValue(path string, key string) error {
+	if key == "" {
+		return fmt.Errorf("key must not be empty")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	var m map[string]any
+	if err := json.Unmarshal(data, &m); err != nil {
+		return fmt.Errorf("parse %s: %w", path, err)
+	}
+	if !navigateDelete(m, strings.Split(key, ".")) {
+		return nil
+	}
+	out, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(out, '\n'), 0644)
+}
+
+// navigateDelete removes the key path from m and reports whether anything was removed.
+func navigateDelete(m map[string]any, parts []string) bool {
+	key := parts[0]
+	if len(parts) == 1 {
+		if _, ok := m[key]; !ok {
+			return false
+		}
+		delete(m, key)
+		return true
+	}
+	nested, ok := m[key].(map[string]any)
+	if !ok {
+		return false
+	}
+	return navigateDelete(nested, parts[1:])
+}

@@ -693,8 +693,13 @@ func applyGroupSort(items []*wn.Item, by string, now time.Time, blockedSet map[s
 	case "project":
 		result := make([]*wn.Item, len(items))
 		copy(result, items)
+		defaultName := ""
+		if s, err := wn.ReadSettings(); err == nil {
+			defaultName = s.DefaultProject
+		}
+		less := wn.ProjectLess(defaultName)
 		sort.SliceStable(result, func(i, j int) bool {
-			return wn.ItemProject(result[i]) < wn.ItemProject(result[j])
+			return less(wn.ItemProject(result[i]), wn.ItemProject(result[j]))
 		})
 		return result
 	case "tags":

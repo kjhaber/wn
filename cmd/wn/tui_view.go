@@ -37,6 +37,7 @@ type tuiFooterLayout struct {
 	msg        string
 	showHelp   bool
 	chosen     string // "choose" kind: highlighted project name
+	prompt     string // "choose" kind: "add to: " or "move to: "
 }
 
 // tuiViewLayout is the full frame layout for one View() call (pure data + lipgloss-free strings).
@@ -73,12 +74,14 @@ func tuiComputeFooterLayout(m tuiModel) tuiFooterLayout {
 	if m.err != nil {
 		return tuiFooterLayout{kind: "error", err: m.err}
 	}
-	if m.choosing && m.multi != nil {
-		if ps := m.multi.Projects(); m.chooseIdx >= 0 && m.chooseIdx < len(ps) {
-			name := ps[m.chooseIdx]
-			return tuiFooterLayout{kind: "choose", chosen: name,
-				msg: "add to: " + name + "  (←/→ choose, enter confirm, esc cancel)"}
+	if m.choosing && m.chooseIdx >= 0 && m.chooseIdx < len(m.chooseChoices) {
+		name := m.chooseChoices[m.chooseIdx]
+		prompt := "add to: "
+		if m.chooseAction == tuiChooseMove {
+			prompt = "move to: "
 		}
+		return tuiFooterLayout{kind: "choose", chosen: name, prompt: prompt,
+			msg: prompt + name + "  (←/→ choose, enter confirm, esc cancel)"}
 	}
 	if m.filterMode {
 		return tuiFooterLayout{kind: "filter", filterText: m.filterText}
@@ -249,7 +252,7 @@ func tuiRenderFooter(fl tuiFooterLayout) string {
 	case "filter":
 		return styleFooter.Render(fmt.Sprintf(" filter: /%s_  (Enter to confirm, Esc to cancel)", fl.filterText))
 	case "choose":
-		return styleFooter.Render(" add to: ") + styleKey.Render(fl.chosen) +
+		return styleFooter.Render(" "+fl.prompt) + styleKey.Render(fl.chosen) +
 			styleFooter.Render("  (←/→ choose, enter confirm, esc cancel)")
 	case "msg":
 		return styleFooter.Render(" " + fl.msg)
@@ -313,7 +316,7 @@ func tuiHelpContent() string {
 	b.WriteString("  [x]  mark done             [u]  mark undone\n")
 	b.WriteString("  [-]  suspend               [D]  delete\n")
 	b.WriteString("  [r]  respond to prompt     [↵]  set as current\n")
-	b.WriteString("  [>]  launch in worktree\n")
+	b.WriteString("  [>]  launch in worktree    [m]  move to project\n")
 	b.WriteString("\nNavigation & Filter:\n")
 	b.WriteString("  [/]  search by text        [#]  search by tag\n")
 	b.WriteString("  [f]  cycle status filter   [Esc]  reset to defaults\n")

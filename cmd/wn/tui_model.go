@@ -186,6 +186,8 @@ type tuiModel struct {
 	root     string
 	settings wn.Settings
 
+	defaultProject string // user default_project; listed first in project grouping
+
 	allItems   []*wn.Item
 	blockedSet map[string]bool
 	items      []*wn.Item
@@ -219,8 +221,11 @@ type tuiModel struct {
 	scopeGen       int    // incremented on scope toggle; stale loads are ignored
 	lastSkippedMsg string // last skipped-project message shown
 
-	choosing       bool   // global scope: add-project chooser is open
-	chooseIdx      int    // index into multi.Projects() while choosing
+	choosing       bool // footer project chooser is open (add or move)
+	chooseIdx      int  // index into chooseChoices while choosing
+	chooseChoices  []string
+	chooseAction   tuiChooseAction
+	chooseMoveID   string // item id (as shown in the list) being moved
 	lastAddProject string // project last added to via the chooser
 
 	watchCh <-chan struct{} // non-nil when fsnotify watcher is active; nil falls back to polling
@@ -248,8 +253,13 @@ func newTUI(store wn.Store, root string, settings wn.Settings, currentID string,
 			}
 		}
 	}
+	defaultProject := ""
+	if s, err := wn.ReadSettings(); err == nil {
+		defaultProject = s.DefaultProject
+	}
 	return tuiModel{
 		store:           store,
+		defaultProject:  defaultProject,
 		root:            root,
 		settings:        settings,
 		currentID:       currentID,
@@ -258,6 +268,17 @@ func newTUI(store wn.Store, root string, settings wn.Settings, currentID string,
 		collapsedGroups: collapsedGroups,
 	}
 }
+
+// tuiChooseAction says what the footer chooser will do on confirm.
+type tuiChooseAction int
+
+const (
+	tuiChooseAdd tuiChooseAction = iota
+	tuiChooseMove
+)
+
+// tuiBootstrapChoice is the add-chooser label that creates the inbox project.
+const tuiBootstrapChoice = "inbox (new)"
 
 // newGlobalTUI builds a model over all registered projects. The group mode
 // defaults to "project".
@@ -294,7 +315,7 @@ func (m tuiModel) cmdLoad() tea.Cmd {
 }
 
 // tuiFilteredSortedItems returns items matching status/text filters, sorted for the given group mode.
-func tuiFilteredSortedItems(allItems []*wn.Item, blockedSet map[string]bool, filterText, statusFilter, groupMode string, now time.Time) []*wn.Item {
+func tuiFilteredSortedItems(allItems []*wn.Item, blockedSet map[string]bool, filterText, statusFilter, groupMode string, now time.Time, defaultProject string) []*wn.Item {
 	var out []*wn.Item
 
 	tagOnly := strings.HasPrefix(filterText, "#")
@@ -351,8 +372,9 @@ func tuiFilteredSortedItems(allItems []*wn.Item, blockedSet map[string]bool, fil
 	}
 	switch mode {
 	case tuiGroupModeProject:
+		less := wn.ProjectLess(defaultProject)
 		sort.SliceStable(out, func(i, j int) bool {
-			return wn.ItemProject(out[i]) < wn.ItemProject(out[j])
+			return less(wn.ItemProject(out[i]), wn.ItemProject(out[j]))
 		})
 	case tuiGroupModeStatus:
 		sort.SliceStable(out, func(i, j int) bool {
@@ -377,7 +399,7 @@ func tuiFilteredSortedItems(allItems []*wn.Item, blockedSet map[string]bool, fil
 
 func (m *tuiModel) applyFilter() {
 	now := time.Now().UTC()
-	m.items = tuiFilteredSortedItems(m.allItems, m.blockedSet, m.filterText, m.statusFilter, m.groupMode, now)
+	m.items = tuiFilteredSortedItems(m.allItems, m.blockedSet, m.filterText, m.statusFilter, m.groupMode, now, m.defaultProject)
 	m.buildRows()
 }
 
@@ -417,7 +439,7 @@ func tuiGroupLabel(g int) string {
 }
 
 // tuiBuildRows builds the flat display-row list (group headers + item rows) from filtered items.
-func tuiBuildRows(items []*wn.Item, groupMode string, collapsedGroups map[string]bool, blockedSet map[string]bool, now time.Time) []tuiListRow {
+func tuiBuildRows(items []*wn.Item, groupMode string, collapsedGroups map[string]bool, blockedSet map[string]bool, now time.Time, defaultProject string) []tuiListRow {
 	if len(items) == 0 {
 		return nil
 	}
@@ -454,6 +476,9 @@ func tuiBuildRows(items []*wn.Item, groupMode string, collapsedGroups map[string
 			p := wn.ItemProject(it)
 			key = "project:" + p
 			label = p
+			if defaultProject != "" && p == defaultProject {
+				label += " (default)"
+			}
 		default: // tuiGroupModeTags
 			if len(it.Tags) == 0 {
 				key = ""
@@ -491,7 +516,7 @@ func tuiBuildRows(items []*wn.Item, groupMode string, collapsedGroups map[string
 
 func (m *tuiModel) buildRows() {
 	now := time.Now().UTC()
-	m.rows = tuiBuildRows(m.items, m.groupMode, m.collapsedGroups, m.blockedSet, now)
+	m.rows = tuiBuildRows(m.items, m.groupMode, m.collapsedGroups, m.blockedSet, now, m.defaultProject)
 }
 
 // clampCursor ensures m.cursor is within m.rows bounds and adjusts m.listOffset for scrolling.
