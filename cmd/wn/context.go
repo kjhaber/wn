@@ -153,3 +153,38 @@ func buildCmdCtx(root string) (*cmdCtx, error) {
 func newScopeOpts(project string, global bool) wn.TargetOptions {
 	return wn.TargetOptions{Project: project, Global: global, Warn: os.Stderr}
 }
+
+// scopeCtx is a cmdCtx that may span all registered projects. A non-nil Multi
+// means global scope: Store is Multi, Root is "", and Settings are the
+// user-level settings.
+type scopeCtx struct {
+	*cmdCtx
+	Multi *wn.MultiStore
+}
+
+// newScopeCtx resolves the scope for commands that can aggregate across
+// projects. When no single project is in scope it builds a global context over
+// the registry (skipped projects warn on stderr).
+func newScopeCtx() (*scopeCtx, error) {
+	t, err := wn.ResolveTarget(scopeOpts, "")
+	if err == nil {
+		cc, err := buildCmdCtx(t.Root)
+		if err != nil {
+			return nil, err
+		}
+		return &scopeCtx{cmdCtx: cc}, nil
+	}
+	if !errors.Is(err, wn.ErrNoProjectInScope) {
+		return nil, err
+	}
+	reg, err := wn.LoadRegistry()
+	if err != nil {
+		return nil, err
+	}
+	multi, err := wn.NewMultiStore(reg, os.Stderr)
+	if err != nil {
+		return nil, err
+	}
+	settings, _ := wn.ReadSettingsInRoot("")
+	return &scopeCtx{cmdCtx: &cmdCtx{Root: "", Settings: settings, Store: multi}, Multi: multi}, nil
+}
