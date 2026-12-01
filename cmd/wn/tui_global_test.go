@@ -228,3 +228,156 @@ func TestTUIWatchDirs(t *testing.T) {
 		t.Errorf("no home: %v", d)
 	}
 }
+
+func globalCursorTo(t *testing.T, m tuiModel, id string) tuiModel {
+	t.Helper()
+	for i, r := range m.rows {
+		if r.header == "" && m.items[r.itemIdx].ID == id {
+			m.cursor = i
+			return m
+		}
+	}
+	t.Fatalf("row %s not found", id)
+	return m
+}
+
+func TestGlobalTUIEnterSetsCurrentInOwningProject(t *testing.T) {
+	m, aDir, bDir := setupGlobalTUI(t)
+	if err := wn.WriteMeta(aDir, wn.Meta{CurrentID: "abc123"}); err != nil {
+		t.Fatal(err)
+	}
+	m = loadGlobal(t, m)
+	m = globalCursorTo(t, m, "b:def456")
+	m, _ = m.handleKey(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.err != nil {
+		t.Fatal(m.err)
+	}
+	bm, _ := wn.ReadMeta(bDir)
+	if bm.CurrentID != "def456" {
+		t.Errorf("b current = %q", bm.CurrentID)
+	}
+	am, _ := wn.ReadMeta(aDir)
+	if am.CurrentID != "abc123" {
+		t.Errorf("a current = %q", am.CurrentID)
+	}
+	if m.currentIDs["b"] != "def456" {
+		t.Errorf("currentIDs = %v", m.currentIDs)
+	}
+	if m.msg != "current: b:def456" {
+		t.Errorf("msg = %q", m.msg)
+	}
+}
+
+func TestGlobalTUIDoneRoutesToProject(t *testing.T) {
+	m, aDir, bDir := setupGlobalTUI(t)
+	m = loadGlobal(t, m)
+	m = globalCursorTo(t, m, "a:abc123")
+	m, _ = m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'x'}})
+	if m.err != nil {
+		t.Fatal(m.err)
+	}
+	aStore, _ := wn.NewFileStore(aDir)
+	bStore, _ := wn.NewFileStore(bDir)
+	ai, _ := aStore.Get("abc123")
+	bi, _ := bStore.Get("abc123")
+	if !ai.Done {
+		t.Error("a:abc123 not done")
+	}
+	if bi.Done {
+		t.Error("b:abc123 should not be done")
+	}
+}
+
+func TestGlobalTUIDeleteClearsOwningProjectCurrent(t *testing.T) {
+	m, aDir, bDir := setupGlobalTUI(t)
+	if err := wn.WriteMeta(bDir, wn.Meta{CurrentID: "def456"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := wn.WriteMeta(aDir, wn.Meta{CurrentID: "abc123"}); err != nil {
+		t.Fatal(err)
+	}
+	m.currentIDs = map[string]string{"a": "abc123", "b": "def456"}
+	m = loadGlobal(t, m)
+	m = globalCursorTo(t, m, "b:def456")
+	m, _ = m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'D'}})
+	if m.err != nil {
+		t.Fatal(m.err)
+	}
+	bStore, _ := wn.NewFileStore(bDir)
+	if _, err := bStore.Get("def456"); err == nil {
+		t.Error("def456 still exists")
+	}
+	bm, _ := wn.ReadMeta(bDir)
+	if bm.CurrentID != "" {
+		t.Errorf("b current = %q", bm.CurrentID)
+	}
+	am, _ := wn.ReadMeta(aDir)
+	if am.CurrentID != "abc123" {
+		t.Errorf("a current = %q", am.CurrentID)
+	}
+	if m.currentIDs["b"] != "" {
+		t.Errorf("currentIDs = %v", m.currentIDs)
+	}
+}
+
+func TestGlobalTUIEditAndRespondRoute(t *testing.T) {
+	m, aDir, bDir := setupGlobalTUI(t)
+	tmp := filepath.Join(t.TempDir(), "edit.txt")
+	if err := os.WriteFile(tmp, []byte("new text"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m, _ = m.handleEditor(tuiEditorMsg{action: tuiEditorEdit, tmpFile: tmp, id: "a:abc123"})
+	if m.err != nil {
+		t.Fatal(m.err)
+	}
+	aStore, _ := wn.NewFileStore(aDir)
+	bStore, _ := wn.NewFileStore(bDir)
+	ai, _ := aStore.Get("abc123")
+	bi, _ := bStore.Get("abc123")
+	if ai.Description != "new text" {
+		t.Errorf("a desc = %q", ai.Description)
+	}
+	if bi.Description != "bravo description" {
+		t.Errorf("b desc = %q", bi.Description)
+	}
+	tmp2 := filepath.Join(t.TempDir(), "resp.txt")
+	if err := os.WriteFile(tmp2, []byte("my answer"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m, _ = m.handleEditor(tuiEditorMsg{action: tuiEditorRespond, tmpFile: tmp2, id: "b:def456"})
+	if m.err != nil {
+		t.Fatal(m.err)
+	}
+	bd, _ := bStore.Get("def456")
+	if !bd.Done {
+		t.Error("b:def456 not done after respond")
+	}
+}
+
+func TestTUILaunchArgsQualified(t *testing.T) {
+	got := tuiLaunchArgs("b:def456")
+	if len(got) != 2 || got[0] != "launch" || got[1] != "b:def456" {
+		t.Errorf("args = %v", got)
+	}
+}
+
+func TestGlobalTUISkippedProjectMessage(t *testing.T) {
+	m, _, bDir := setupGlobalTUI(t)
+	if err := os.RemoveAll(filepath.Join(bDir, ".wn")); err != nil {
+		t.Fatal(err)
+	}
+	msg := m.cmdLoad()()
+	mm, _ := m.Update(msg)
+	m = mm.(tuiModel)
+	if m.msg != "skipped project b: missing" {
+		t.Errorf("msg = %q", m.msg)
+	}
+	for _, it := range m.allItems {
+		if !strings.HasPrefix(it.ID, "a:") {
+			t.Errorf("unexpected item %s", it.ID)
+		}
+	}
+	if len(m.allItems) == 0 {
+		t.Error("no items")
+	}
+}

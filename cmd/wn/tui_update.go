@@ -63,6 +63,9 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			selectedID = it.ID
 		}
 		m.allItems = []*wn.Item(msg)
+		if m.multi != nil && len(m.multi.Skipped()) > 0 {
+			m.msg = "skipped project " + strings.Join(m.multi.Skipped(), ", ") + ": missing"
+		}
 		m.blockedSet = wn.BlockedSet(m.allItems)
 		m.applyFilter()
 		m.restoreCursor(selectedID)
@@ -139,13 +142,17 @@ func (m tuiModel) handleKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
 		}
 		it := m.selected()
 		if it != nil {
-			if err := wn.WithMetaLock(m.root, func(meta wn.Meta) (wn.Meta, error) {
-				meta.CurrentID = it.ID
-				return meta, nil
-			}); err != nil {
+			root, bare, project, err := m.metaRootFor(it.ID)
+			if err == nil {
+				err = wn.WithMetaLock(root, func(meta wn.Meta) (wn.Meta, error) {
+					meta.CurrentID = bare
+					return meta, nil
+				})
+			}
+			if err != nil {
 				m.err = err
 			} else {
-				m.currentID = it.ID
+				m.setCurrent(project, bare)
 				m.msg = "current: " + it.ID
 			}
 		}
@@ -215,12 +222,15 @@ func (m tuiModel) handleKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
 			if err := m.store.Delete(id); err != nil {
 				m.err = err
 			} else {
-				_ = wn.WithMetaLock(m.root, func(meta wn.Meta) (wn.Meta, error) {
-					if meta.CurrentID == id {
-						meta.CurrentID = ""
-					}
-					return meta, nil
-				})
+				if root, bare, project, err := m.metaRootFor(id); err == nil {
+					_ = wn.WithMetaLock(root, func(meta wn.Meta) (wn.Meta, error) {
+						if meta.CurrentID == bare {
+							meta.CurrentID = ""
+						}
+						return meta, nil
+					})
+					m.clearCurrent(project, bare)
+				}
 				m.msg = "deleted: " + id
 				return m, m.cmdLoad()
 			}
@@ -288,7 +298,7 @@ func (m tuiModel) cmdLaunch(id string) tea.Cmd {
 		if err != nil {
 			exe = "wn"
 		}
-		cmd := exec.Command(exe, "launch", id)
+		cmd := exec.Command(exe, tuiLaunchArgs(id)...)
 		err = cmd.Run()
 		return tuiLaunchMsg{id: id, err: err}
 	}
@@ -465,4 +475,40 @@ func tuiSplitArgs(s string) []string {
 		parts = append(parts, b.String())
 	}
 	return parts
+}
+
+// tuiLaunchArgs returns the CLI arguments used to launch an item (id may be qualified).
+func tuiLaunchArgs(id string) []string { return []string{"launch", id} }
+
+// metaRootFor returns the root whose meta owns the item, the bare id, and the
+// project name (empty in project scope).
+func (m tuiModel) metaRootFor(id string) (root, bareID, project string, err error) {
+	if m.multi == nil {
+		return m.root, id, "", nil
+	}
+	root, project, bareID, err = m.multi.RootFor(id)
+	return root, bareID, project, err
+}
+
+func (m *tuiModel) setCurrent(project, bare string) {
+	if m.multi == nil {
+		m.currentID = bare
+		return
+	}
+	if m.currentIDs == nil {
+		m.currentIDs = map[string]string{}
+	}
+	m.currentIDs[project] = bare
+}
+
+func (m *tuiModel) clearCurrent(project, bare string) {
+	if m.multi == nil {
+		if m.currentID == bare {
+			m.currentID = ""
+		}
+		return
+	}
+	if m.currentIDs[project] == bare {
+		delete(m.currentIDs, project)
+	}
 }
