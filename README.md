@@ -135,6 +135,7 @@ wn project rm wn                     # unregister (files untouched)
 - `-p, --project <name>` runs a command against that project. Omitted ids mean that project's current task.
 - `-g, --global` searches every registered project. A bare id is looked up across all of them; if exactly one project has it, it is used. If several do, you get `ambiguous id <id>; use one of: <p1>:<id>, <p2>:<id>` (sorted by project name). If none do: `item <id> not found in any registered project`.
 - `-p` and `-g` cannot be combined (`--project and --global cannot be used together`).
+- All id-taking commands accept qualified ids, including `wn worktree [id]` and `tag --wid`. `wn settings` honours `-p`/`-g` as well (for example `wn -p b settings set verify "make" --scope project` writes b's `.wn/settings.json`).
 
 **Which project is used** (first match wins):
 

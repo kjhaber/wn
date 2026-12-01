@@ -265,12 +265,26 @@ func newDependCmd() *cobra.Command {
 	return dependCmd
 }
 
+// dependIDArgs builds the id list for newCmdCtxForIDs. An empty on id (the
+// interactive picker supplies it later from --wid's project) is omitted so it
+// is not treated as "current task of the in-scope project".
+func dependIDArgs(wid, on string) []string {
+	if on == "" {
+		return []string{wid}
+	}
+	return []string{wid, on}
+}
+
 func runDependAdd(cmd *cobra.Command, args []string, f *dependAddFlags) error {
-	cc, ids, err := newCmdCtxForIDs([]string{f.wid, f.on})
+	cc, ids, err := newCmdCtxForIDs(dependIDArgs(f.wid, f.on))
 	if err != nil {
 		return err
 	}
-	widBare, onBare := ids[0], ids[1]
+	widBare := ids[0]
+	onBare := ""
+	if len(ids) > 1 {
+		onBare = ids[1]
+	}
 	meta, err := wn.ReadMeta(cc.Root)
 	if err != nil {
 		return err
@@ -333,11 +347,15 @@ func runDependInteractive(store wn.Store, root string, excludeID string) (string
 }
 
 func runDependRm(cmd *cobra.Command, args []string, f *dependRmFlags) error {
-	cc, ids, err := newCmdCtxForIDs([]string{f.wid, f.on})
+	cc, ids, err := newCmdCtxForIDs(dependIDArgs(f.wid, f.on))
 	if err != nil {
 		return err
 	}
-	widBare, onBare := ids[0], ids[1]
+	widBare := ids[0]
+	onBare := ""
+	if len(ids) > 1 {
+		onBare = ids[1]
+	}
 	meta, err := wn.ReadMeta(cc.Root)
 	if err != nil {
 		return err

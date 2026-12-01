@@ -61,6 +61,12 @@ func ResolveTarget(opts TargetOptions, idArg string) (Target, error) {
 	}
 
 	if proj, id, ok := SplitQualifiedID(idArg); ok {
+		if proj == "" {
+			return Target{}, fmt.Errorf("missing project name before %q", idArg)
+		}
+		if id == "" {
+			return Target{}, fmt.Errorf("missing item id after %q", proj+":")
+		}
 		if opts.Project != "" && opts.Project != proj {
 			return Target{}, fmt.Errorf("item id names project %q but --project is %q", proj, opts.Project)
 		}

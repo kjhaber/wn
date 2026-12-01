@@ -276,3 +276,19 @@ func TestResolveTarget_qualifiedMissingPath(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestResolveTarget_qualifiedEmptyID(t *testing.T) {
+	setupProjects(t, "b")
+	_, err := ResolveTarget(TargetOptions{}, "b:")
+	if err == nil || err.Error() != `missing item id after "b:"` {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestResolveTarget_qualifiedEmptyProject(t *testing.T) {
+	setupProjects(t, "b")
+	_, err := ResolveTarget(TargetOptions{}, ":abc")
+	if err == nil || err.Error() != `missing project name before ":abc"` {
+		t.Errorf("err = %v", err)
+	}
+}

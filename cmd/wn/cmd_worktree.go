@@ -56,7 +56,11 @@ func runWorktreeSetup(_ *cobra.Command, args []string, f *worktreeSetupFlags) er
 		return fmt.Errorf("use either an id argument or --next, not both")
 	}
 
-	cc, err := newCmdCtx("")
+	idArg := ""
+	if len(args) > 0 {
+		idArg = args[0]
+	}
+	cc, bareID, err := newCmdCtxForID(idArg)
 	if err != nil {
 		return err
 	}
@@ -103,12 +107,12 @@ func runWorktreeSetup(_ *cobra.Command, args []string, f *worktreeSetupFlags) er
 	var item *wn.Item
 	switch {
 	case len(args) > 0:
-		item, err = cc.Store.Get(args[0])
+		item, err = cc.Store.Get(bareID)
 		if err != nil {
-			return fmt.Errorf("item %s not found", args[0])
+			return fmt.Errorf("item %s not found", bareID)
 		}
 		if item.Done {
-			return fmt.Errorf("item %s is already done", args[0])
+			return fmt.Errorf("item %s is already done", bareID)
 		}
 		if err := wn.ClaimItem(cc.Store, cc.Root, item.ID, claimFor, ""); err != nil {
 			return err

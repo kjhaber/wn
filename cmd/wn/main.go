@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -25,6 +26,9 @@ func newRootCmd() *cobra.Command {
 		Long:  `wn is a CLI for tracking work items. Use wn init to create a tracker in the current directory.`,
 		Args:  cobra.MaximumNArgs(1),
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			if rf.project != "" && rf.global {
+				return errors.New("--project and --global cannot be used together")
+			}
 			scopeOpts = newScopeOpts(rf.project, rf.global)
 			mode := ""
 			t, err := wn.ResolveTarget(scopeOpts, "")
