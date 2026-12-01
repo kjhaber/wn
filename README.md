@@ -160,7 +160,7 @@ wn launch tmux-claude wn:abc123
 wn do wn:abc123
 ```
 
-`wn tui -p NAME` opens the TUI for that project.
+`wn tui -p NAME` opens the TUI for that project. Inside `wn tui`, press `p` to toggle between the current project and all registered projects.
 
 ## Shell completion
 

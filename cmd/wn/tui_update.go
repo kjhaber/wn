@@ -178,6 +178,9 @@ func (m tuiModel) handleKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
 		m.restoreCursor(selectedID)
 		m.refreshViewport()
 
+	case "p":
+		return m.toggleScope()
+
 	case "a":
 		return m.openEditor(tuiEditorAdd, "")
 

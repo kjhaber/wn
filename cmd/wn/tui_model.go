@@ -262,19 +262,7 @@ func newGlobalTUI(multi *wn.MultiStore, homeRoot string, settings wn.Settings, s
 	m.global = true
 	m.multi = multi
 	m.homeRoot = homeRoot
-	m.currentIDs = map[string]string{}
-	for _, p := range multi.Projects() {
-		if len(p) > m.projectWidth {
-			m.projectWidth = len(p)
-		}
-		st, err := multi.StoreFor(p)
-		if err != nil {
-			continue
-		}
-		if meta, err := wn.ReadMeta(st.Root()); err == nil && meta.CurrentID != "" {
-			m.currentIDs[p] = meta.CurrentID
-		}
-	}
+	m.loadGlobalMeta()
 	return m
 }
 
