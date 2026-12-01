@@ -46,9 +46,10 @@ into the right project later, from the CLI or the global TUI.
   project's `.wn/settings.json` sets it, that value is ignored, because the default
   matters only outside a project.
 - `wn project rm <name>` on the current default project removes the entry and prints
-  `note: <name> was the default project; global capture will recreate an inbox`. The
-  setting is left in place: the next capture sees an unknown name and recovers as
-  described below.
+  `note: <name> was the default project; global capture will recreate an inbox`, and
+  **removes** `default_project` from the user settings file, so the next global capture
+  bootstraps the inbox again. (Planning amendment 2026-12-01: leaving the setting in
+  place would make the next capture fail and contradict the note.)
 
 ### Resolution: `ResolveDefaultProject` (`internal/wn/defaultproject.go`)
 
