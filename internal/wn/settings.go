@@ -85,7 +85,13 @@ type Settings struct {
 	Cleanup        CleanupSettings         `json:"cleanup,omitempty"`         // options for cleanup subcommands
 	Show           ShowSettings            `json:"show,omitempty"`            // defaults for wn show / bare wn
 	DefaultProject string                  `json:"default_project,omitempty"` // registered project that receives global capture (user-level only)
+	MCP            MCPSettings             `json:"mcp,omitempty"`             // MCP server options (user-level)
 	Views          map[string]string       `json:"views,omitempty"`           // named filter+sort+group combos, e.g. "agent" = "--tag agent --sort priority"
+}
+
+// MCPSettings controls MCP server behavior.
+type MCPSettings struct {
+	CrossProject bool `json:"cross_project,omitempty"` // allow MCP writes to projects other than the caller's own
 }
 
 // NextSettings controls how the next work item is selected.
@@ -202,6 +208,7 @@ func MergeSettings(user, project Settings) Settings {
 	out.Agent = mergeAgent(user.Agent, project.Agent)
 	out.Cleanup = mergeCleanup(user.Cleanup, project.Cleanup)
 	out.Show = mergeShow(user.Show, project.Show)
+	out.MCP.CrossProject = user.MCP.CrossProject || project.MCP.CrossProject
 	out.Views = mergeViews(user.Views, project.Views)
 	return out
 }
