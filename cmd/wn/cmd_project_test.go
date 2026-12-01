@@ -2,10 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kjhaber/wn/internal/wn"
 )
@@ -81,5 +83,138 @@ func TestProjectAddErrors(t *testing.T) {
 	runCmd(t, []string{"project", "add", dir, "--name", "foo"})
 	if _, err := runCmdErr(t, []string{"project", "add", dir, "--name", "foo"}); err == nil {
 		t.Error("expected error for duplicate name")
+	}
+}
+
+// setupTwoProjects creates projects a and b (both with abc123; b also has
+// def456), registers them, and chdirs into a non-project temp dir.
+func setupTwoProjects(t *testing.T) (aDir, bDir string) {
+	t.Helper()
+	t.Setenv("WN_CONFIG_DIR", t.TempDir())
+	t.Setenv("WN_ROOT", "")
+	aDir, _ = setupWnRoot(t)
+	bDir, _ = setupWnRoot(t)
+	bStore, err := wn.NewFileStore(bDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	it, err := bStore.Get("abc123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	it.Description = "bravo description"
+	if err := bStore.Put(it); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if err := bStore.Put(&wn.Item{ID: "def456", Description: "only in b", Created: now, Updated: now,
+		Log: []wn.LogEntry{{At: now, Kind: "created"}}}); err != nil {
+		t.Fatal(err)
+	}
+	runCmd(t, []string{"project", "add", aDir, "--name", "a"})
+	runCmd(t, []string{"project", "add", bDir, "--name", "b"})
+	t.Chdir(t.TempDir())
+	return aDir, bDir
+}
+
+func TestShowQualifiedOutsideProject(t *testing.T) {
+	setupTwoProjects(t)
+	out := runCmd(t, []string{"show", "b:abc123"})
+	if !strings.Contains(out, "bravo description") {
+		t.Errorf("out = %q", out)
+	}
+}
+
+func TestShowBareIDAutoGlobal(t *testing.T) {
+	setupTwoProjects(t)
+	out := runCmd(t, []string{"show", "def456"})
+	if !strings.Contains(out, "only in b") {
+		t.Errorf("out = %q", out)
+	}
+}
+
+func TestShowAmbiguousOutsideProject(t *testing.T) {
+	setupTwoProjects(t)
+	_, err := runCmdErr(t, []string{"show", "abc123"})
+	want := "ambiguous id abc123; use one of: a:abc123, b:abc123"
+	if err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %q", err, want)
+	}
+}
+
+func TestDoneQualified(t *testing.T) {
+	_, bDir := setupTwoProjects(t)
+	runCmd(t, []string{"done", "b:def456"})
+	store, _ := wn.NewFileStore(bDir)
+	it, err := store.Get("def456")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !it.Done {
+		t.Errorf("item not done: %+v", it)
+	}
+}
+
+func TestBareWnQualified(t *testing.T) {
+	setupTwoProjects(t)
+	out := runCmd(t, []string{"b:def456"})
+	if !strings.Contains(out, "only in b") {
+		t.Errorf("out = %q", out)
+	}
+}
+
+func TestProjectFlagAdd(t *testing.T) {
+	aDir, _ := setupTwoProjects(t)
+	runCmd(t, []string{"-p", "a", "add", "-m", "hello"})
+	store, _ := wn.NewFileStore(aDir)
+	items, err := store.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, it := range items {
+		if strings.Contains(it.Description, "hello") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("hello not in a's store: %d items", len(items))
+	}
+}
+
+func TestAddOutsideProjectErrors(t *testing.T) {
+	setupTwoProjects(t)
+	cwd, _ := os.Getwd()
+	_, err := runCmdErr(t, []string{"add", "-m", "x"})
+	if !errors.Is(err, wn.ErrNoProjectInScope) {
+		t.Errorf("err = %v", err)
+	}
+	if _, serr := os.Stat(filepath.Join(cwd, ".wn")); serr == nil {
+		t.Error(".wn created in cwd")
+	}
+}
+
+func TestGlobalFlagInsideProject(t *testing.T) {
+	aDir, _ := setupTwoProjects(t)
+	t.Chdir(aDir)
+	out := runCmd(t, []string{"-g", "show", "def456"})
+	if !strings.Contains(out, "only in b") {
+		t.Errorf("out = %q", out)
+	}
+}
+
+func TestProjectAndGlobalFlags(t *testing.T) {
+	setupTwoProjects(t)
+	_, err := runCmdErr(t, []string{"-p", "a", "-g", "show", "abc123"})
+	if err == nil || err.Error() != "--project and --global cannot be used together" {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestDoneNoIDOutsideProject(t *testing.T) {
+	setupTwoProjects(t)
+	_, err := runCmdErr(t, []string{"done"})
+	if !errors.Is(err, wn.ErrNoProjectInScope) {
+		t.Errorf("err = %v", err)
 	}
 }
