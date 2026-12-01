@@ -119,7 +119,7 @@ Work item IDs are 6-character hex prefixes (e.g. `af1234`). The tool finds the w
 {"projects": {"wn": {"path": "/Users/me/src/wn"}}}
 ```
 
-A missing file is an empty registry; a malformed file is an error naming the file. Names must match `^[a-z0-9][a-z0-9._-]*$`; `inbox` is reserved.
+A missing file is an empty registry; a malformed file is an error naming the file. Names must match `^[a-z0-9][a-z0-9._-]*$`; `inbox` is an ordinary name (the auto-created default project uses it).
 
 ```bash
 wn project add                       # register the project containing cwd (name = directory name)

@@ -98,12 +98,30 @@ func TestRegistryAdd_invalidName(t *testing.T) {
 	}
 }
 
-func TestRegistryAdd_reservedInbox(t *testing.T) {
+func TestValidateProjectNameInboxAllowed(t *testing.T) {
+	if err := ValidateProjectName("inbox"); err != nil {
+		t.Errorf("inbox should be allowed: %v", err)
+	}
 	dir := newProjectDir(t, "x")
 	r := &Registry{Projects: map[string]RegistryEntry{}}
-	_, _, err := r.Add("inbox", dir)
-	if err == nil || !strings.Contains(err.Error(), "reserved") {
-		t.Errorf("err = %v", err)
+	if _, _, err := r.Add("inbox", dir); err != nil {
+		t.Errorf("Add inbox: %v", err)
+	}
+}
+
+func TestRegistryNameForRoot(t *testing.T) {
+	setupRegistryEnv(t)
+	dir := newProjectDir(t, "x")
+	other := newProjectDir(t, "y")
+	r := &Registry{Projects: map[string]RegistryEntry{}}
+	if _, _, err := r.Add("xx", dir); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.NameForRoot(dir); got != "xx" {
+		t.Errorf("NameForRoot = %q, want xx", got)
+	}
+	if got := r.NameForRoot(other); got != "" {
+		t.Errorf("NameForRoot(other) = %q, want empty", got)
 	}
 }
 
