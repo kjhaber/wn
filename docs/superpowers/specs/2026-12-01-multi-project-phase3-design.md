@@ -1,7 +1,7 @@
-# Multi-project wn — Phase 3: Inbox & triage — design
+# Multi-project wn — Phase 3: Default project, inbox & triage — design
 
 Date: 2026-12-01
-Status: Draft for review
+Status: Draft for review (revised: configurable default project replaces built-in inbox)
 Parent design: `docs/superpowers/specs/2026-11-30-multi-project-design.md`
 Depends on: Phase 1 (registry, `ResolveTarget`, `-p/-g`, `proj:id`) and Phase 2
 (`MultiStore`, global list/TUI, the TUI footer chooser)
@@ -9,86 +9,116 @@ Depends on: Phase 1 (registry, `ResolveTarget`, `-p/-g`, `proj:id`) and Phase 2
 ## Goal
 
 Capture a todo from anywhere without first deciding where it belongs, then triage it
-into the right project later from the CLI or the global TUI.
+into the right project later, from the CLI or the global TUI.
 
 ### Success criteria
 
-- `wn add "..."` run outside any project stores the item in a built-in `inbox`,
-  creating the inbox if needed. This works even with an empty registry.
-- Inbox items appear in `wn list -g`, `wn next -g` and the global TUI like any other
-  project. The global TUI lists the inbox group first.
-- `wn move <id> <project>` moves an item between projects (inbox included), keeping
-  its id unless that id is already taken in the destination.
-- In the TUI, `m` moves the selected item to a project chosen with the phase 2 footer
-  chooser, and in global scope `a` defaults to the inbox.
+- `wn add "..."` run outside any project stores the item in the user's **default
+  project**. It works with zero setup: on first use, wn creates an `inbox` project in
+  the wn config dir, registers it, and makes it the default.
+- The default project can be any registered project. It is set once with
+  `wn settings set default_project <name>`, or with `wn project add --default`.
+- `wn move <id> <project>` moves an item between projects. The item keeps its id
+  unless that id is already taken in the destination.
+- In the TUI, `m` moves the selected item to a chosen project. In global scope, `a`
+  defaults to the default project.
 - Inside a project with no flags, `wn add` and every other command behave exactly as
   today.
 
-### Decisions (from the parent design's brainstorming)
+### Decisions
 
 | Question | Decision |
 |---|---|
-| Where does global capture go? | A reserved `inbox` project. A chosen project is still available via `-p` or `proj:` addressing. |
-| How is the inbox stored? | As an ordinary wn root at `$WN_CONFIG_DIR/inbox/`. No special storage code. |
+| Where does global capture go? | The user-level setting `default_project` names a registered project. Nothing is hard-coded. |
+| Zero setup | If `default_project` is unset on first global capture, wn auto-creates `<ConfigDir>/inbox`, registers it as project `inbox`, and sets `default_project=inbox`. |
+| Is the inbox special? | No. After it is created it is an ordinary registered project. It can be renamed via rm/add, removed, launched from (if it is a git repo), or replaced as the default. The phase 1 reservation of the name `inbox` is lifted. |
 | Ids on move | Kept, unless that id already exists in the destination. Then a new id is generated and reported. |
 | Dependencies on move | Refused while the item has dependencies or dependents, unless `--drop-deps` is passed. |
 
-## Inbox
+## Default project
 
-### Storage and identity (`internal/wn/inbox.go`)
+### Setting
+
+- New top-level field `Settings.DefaultProject string` with JSON key
+  `default_project`. It is settable via the existing `wn settings set default_project
+  <name>` (key path `default_project`).
+- It is only **read from user-level settings** (`ReadSettingsInRoot("")`). If a
+  project's `.wn/settings.json` sets it, that value is ignored, because the default
+  matters only outside a project.
+- `wn project rm <name>` on the current default project removes the entry and prints
+  `note: <name> was the default project; global capture will recreate an inbox`, and
+  **removes** `default_project` from the user settings file, so the next global capture
+  bootstraps the inbox again. (Planning amendment 2026-12-01: leaving the setting in
+  place would make the next capture fail and contradict the note.)
+
+### Resolution: `ResolveDefaultProject` (`internal/wn/defaultproject.go`)
 
 ```go
-func InboxRoot() (string, error)    // <ConfigDir>/inbox
-func EnsureInbox() (string, error)  // InitRoot(InboxRoot()) if missing; returns the root
-func InboxExists() bool             // <InboxRoot>/.wn exists
+type DefaultProject struct {
+	Name    string
+	Root    string
+	Created bool // true when this call bootstrapped the inbox
+}
+
+func InboxRoot() (string, error)                          // <ConfigDir>/inbox
+func ResolveDefaultProject() (DefaultProject, error)
 ```
 
-- The inbox is **not** written to `projects.json`. It is a built-in, virtual entry:
-  - `Registry.List()` includes `{Name: "inbox", Path: <InboxRoot>, Status: "ok"}`
-    when `InboxExists()`.
-  - `Registry.Lookup("inbox")` calls `EnsureInbox()` and returns its root. So
-    `-p inbox` and `inbox:<id>` always work, and an empty inbox simply has no items.
-  - `MultiStore` gets the inbox through `Registry.List()`, so global list, next and
-    TUI include it with no extra code.
-- `wn project rm inbox` gives the error `inbox is built in and cannot be removed`.
-- `wn project add` already rejects the name `inbox`. It also rejects the inbox path
-  itself, with the error `the inbox is built in; it does not need to be registered`.
-- `wn project list` shows the inbox row, marked `(built-in)` in the status column
-  (`ok (built-in)`), whenever it exists. `--json` adds `"builtin": true` for that row.
-
-### Scope resolution changes (phase 1's `ResolveTarget`)
-
-- Step 6, auto-global, now triggers when the registry is non-empty **or**
-  `InboxExists()`.
-- Step 7 (`ErrNoRoot` plus hint) is reached only when the registry is empty and no
-  inbox exists. The hint adds: `or capture into the inbox with 'wn add' from any
-  directory`.
+1. Read `default_project` from user settings.
+2. **Set, and the name is registered with status `ok`:** return that project.
+3. **Set, but the name is unknown or `missing`:** error
+   `default project <name> is not available (<reason>); set another with 'wn settings set default_project <name>' or pass -p`.
+   It never silently falls back. Exception: if `<name>` is `inbox`, its registry entry
+   is gone, and `InboxRoot()` still holds a `.wn`, re-register it. This covers recovery
+   after `wn project rm inbox`.
+4. **Unset (bootstrap):**
+   - `InitRoot(InboxRoot())` if needed.
+   - Register it as `inbox`. If the name `inbox` is already registered to a different
+     path, error `a project named inbox already exists at <path>; set default_project explicitly`.
+   - Write `default_project=inbox` to the user settings file, via the same writer
+     `wn settings set` uses.
+   - Return `Created: true`.
 
 ### `wn add`
 
 | Context | Destination |
 |---|---|
 | Inside a project, no flags | That project (unchanged) |
-| `-p NAME` (including `-p inbox`) | That project |
-| `-g`, or outside any project (whatever the registry holds) | The inbox, via `EnsureInbox()` |
+| `-p NAME` | That project |
+| `-g`, or outside any project (whatever the registry holds) | `ResolveDefaultProject()` |
 
 - `wn add` never reports `ErrNoRoot` or `ErrNoProjectInScope`. Outside a project, the
-  inbox is always the answer.
+  default project is the answer.
 - Output: when the destination isn't the cwd's project, it prints
   `added entry <project>:<id>`. Otherwise the output is unchanged: `added entry <id>`.
-- As today, the new item becomes the current item of the project it was added to.
+  When `Created` is true, it first prints to stderr:
+  `created inbox project at <path> and set it as default_project (change with 'wn settings set default_project <name>')`.
+- As today, the new item becomes the current item of its project.
 
-### Inbox in the global views
+### `wn project add --default`
 
-- `wn list -g` and the global TUI order project groups by name, except that `inbox`
-  always comes first.
-- `wn next -g` treats inbox items like any others.
+- A new flag. After registering, it also writes `default_project=<name>` and prints
+  `set <name> as default_project`.
+- `wn project list` marks the default with `*` after its name in text output, and
+  with `"default": true` in `--json`.
 
-### Launch and worktrees
+### Scope resolution
 
-`launch`, `do` and `worktree` on an inbox item (resolved root equals `InboxRoot()`)
-give the error `inbox items can't be launched; move it to a project first (wn move <id>
-<project>)`. They fail before any runner or git call.
+No change to phase 1's `ResolveTarget`. The inbox, once created, is a registered
+project, so auto-global behavior follows from the registry being non-empty.
+Bootstrapping happens only in `wn add` and the TUI `a` key, never in read commands.
+
+### Global views
+
+- `wn list -g` and the global TUI order project groups by name, except that the
+  **default project** comes first.
+- In the TUI, the default project's group header gets the suffix ` (default)`:
+  `inbox (default) (3)`.
+
+### Phase 1 change
+
+Remove `ReservedInboxName` and the `inbox` rejection in `wn project add`. Update its
+test to assert that `inbox` is now accepted.
 
 ## `wn move`
 
@@ -98,11 +128,10 @@ give the error `inbox items can't be launched; move it to a project first (wn mo
 wn move <id> <project> [--drop-deps]
 ```
 
-- `<id>` follows phase 1 resolution: it is either `proj:id`, or a bare id searched in
-  the current scope. Omitting it is not allowed, so there is no current-task default
-  and the command takes exactly 2 arguments.
-- `<project>` is a registered name or `inbox`. Unknown names give the phase 1 error
-  that lists registered names.
+- `<id>` follows phase 1 resolution: either `proj:id`, or a bare id searched in the
+  current scope. Exactly 2 arguments; there is no current-task default.
+- `<project>` must be a registered name with status `ok`. Unknown names give the
+  phase 1 error that lists registered names.
 - On success it prints `moved <src>:<id> → <dst>:<newid>`. If the id changed, it also
   prints a second line: `id changed: <id> already exists in <dst>`.
 
@@ -110,9 +139,18 @@ CLI wiring is in `cmd/wn/cmd_move.go`. Business logic is in `internal/wn/move.go
 
 ```go
 type MoveOptions struct{ DropDeps bool }
-type MoveResult struct{ NewID string; IDChanged bool; DroppedDeps []string /* ids whose links were removed */ }
+
+type MoveResult struct {
+	NewID       string
+	IDChanged   bool
+	DroppedDeps []string // ids whose links were removed
+}
+
 func MoveItem(srcRoot, id, dstRoot string, opts MoveOptions) (MoveResult, error)
 ```
+
+The CLI prints labels using project names from the registry, or the path when the
+root isn't registered.
 
 ### Rules, checked before anything is written
 
@@ -125,8 +163,8 @@ func MoveItem(srcRoot, id, dstRoot string, opts MoveOptions) (MoveResult, error)
 
 ### Procedure
 
-1. Do every check above, and pick the destination id: keep `id` if
-   `dst.Get(id)` fails, otherwise use `GenerateID(dst)`.
+1. Do every check above, and pick the destination id: keep `id` if `dst.Get(id)`
+   fails, otherwise use `GenerateID(dst)`.
 2. Write the destination copy:
    - all fields preserved, including `Created`, notes, tags and review/prompt flags
    - `ID` set to the new id
@@ -138,21 +176,25 @@ func MoveItem(srcRoot, id, dstRoot string, opts MoveOptions) (MoveResult, error)
    `id`. The destination's current item is left untouched.
 
 If step 4 fails after step 2 succeeded, `MoveItem` returns the error
-`moved copy written to <dst>:<newid> but removing <src>:<id> failed: <err>`, so the
-user knows a duplicate exists. No rollback is attempted.
+`moved copy written to <dst>:<newid> but removing <src>:<id> failed: <err>`. No
+rollback is attempted.
 
 Not rewritten: `duplicate-of` notes in other items that point at the moved id, and
 `wn:branch`/`wn:commit` notes, which refer to the source repository. This limitation is
-documented. Inbox items, the main use case, rarely have either.
+documented.
 
 ## TUI
 
-- **`a` in global scope:** the chooser's default becomes `inbox`. After that, the
-  default is the last project used in this TUI session, as in phase 2. `inbox` comes
-  first in the chooser. `a` in project scope is unchanged.
+- **`a` in global scope:** the chooser's initial selection is the default project.
+  - If `default_project` is unset, the chooser shows `inbox (new)` as the first
+    choice. Picking it runs the bootstrap: `ResolveDefaultProject`, then add.
+  - After the first add, the default is the last project used in this TUI session,
+    as in phase 2.
+  - The default project is listed first.
+  - `a` in project scope is unchanged.
 - **`m` (move), in either scope**, on a selected item:
   - It opens the phase 2 footer chooser with the prompt `move to:`, listing every
-    available project except the item's own, with `inbox` first.
+    available project except the item's own, with the default project first.
   - Enter calls `MoveItem` with `DropDeps: false`.
   - It shows `moved <src>:<id> → <dst>:<newid>` on success, or the error in the status
     line. For the dependency refusal, the text suggests `wn move --drop-deps`.
@@ -164,17 +206,23 @@ documented. Inbox items, the main use case, rarely have either.
 
 ## Out of scope
 
-- MCP changes (no `wn_move` tool yet).
+- MCP changes (no `wn_move` tool, no default-project capture via MCP yet).
 - Moving several items at once.
-- Rewriting cross-item references (`duplicate-of`) or git branch notes on move.
+- Rewriting cross-item references or git branch notes on move.
 
 ## Testing
 
 Unit tests:
-- `internal/wn/inbox_test.go`:
-  - `EnsureInbox` creates the dirs.
-  - `Registry.List` includes the inbox only once it exists.
-  - `Lookup("inbox")` creates it.
+- `internal/wn/defaultproject_test.go`:
+  - With the setting unset, `ResolveDefaultProject` creates the inbox dir, registers
+    `inbox`, writes the setting, and returns `Created`.
+  - A second call returns `Created=false`.
+  - A set, registered name is returned.
+  - A set, unknown name gives the exact error.
+  - A missing path gives the exact error.
+  - The `inbox` re-registration recovery works.
+  - `inbox` registered elsewhere gives the conflict error.
+  - A project-level `default_project` is ignored.
 - `internal/wn/move_test.go`:
   - Moves keep the id.
   - A collision generates a new id and sets `IDChanged`.
@@ -185,38 +233,39 @@ Unit tests:
   - A claimed item errors.
   - Dependencies or dependents error without `DropDeps`.
   - With `DropDeps`, both sides are unlinked and the log entries added.
-- `internal/wn/target_test.go`:
-  - Auto-global triggers when only the inbox exists.
-  - The `ErrNoRoot` hint includes the inbox text.
+- `internal/wn/project_test.go`: the name `inbox` is now accepted.
 
 Integration tests (`cmd/wn/`):
-- `wn add` from a non-project dir with an empty registry creates the inbox and prints
-  `added entry inbox:<id>`.
+- With an empty registry and no setting, `wn add` from a non-project dir creates and
+  registers the inbox, prints the stderr notice, and prints `added entry inbox:<id>`.
+  A second `wn add` prints no notice.
+- With `default_project=b`, `wn add` from outside goes to `b`.
+- `wn add -g` inside a project goes to the default project.
 - `wn add` inside a project is unchanged.
-- `wn add -g` from inside a project goes to the inbox.
-- `wn project rm inbox` errors.
-- `wn project add <inbox path>` errors.
-- `wn project list` shows `ok (built-in)`.
+- `wn project add --default` sets the setting, and `wn project list` shows `*`.
+- `wn project rm` of the default prints the note.
 - `wn move inbox:<id> a` works from anywhere.
 - A collision prints the id-changed line.
 - `--drop-deps` behaves as specified.
 - The dependency refusal message is exact.
-- `wn launch inbox:<id>` gives the inbox error before calling a runner.
-- `wn list -g` puts `--- inbox ---` first.
+- `wn list -g` puts the default project's group first.
 
 TUI tests:
-- In global scope, `a` defaults to `inbox`.
-- `m` opens the chooser, which excludes the item's own project and lists inbox first.
+- In global scope, `a` preselects the default project.
+- With the setting unset, `a` offers `inbox (new)`, and picking it bootstraps.
+- `m` opens the chooser, which excludes the item's own project and lists the default
+  first.
 - Confirming moves the item, and the cursor follows in global scope.
 - The dependency refusal shows the error.
 - With only one project, `m` shows `no other projects to move to`.
+- The default group header shows `(default)`.
 
 ## Documentation
 
 - README "Multiple projects" section:
-  - an inbox paragraph covering capture from anywhere, `-p inbox` / `inbox:<id>` and
-    where it is stored
+  - a "Capturing from anywhere" paragraph covering the default project, inbox
+    bootstrap, `default_project` and `wn project add --default`
   - `wn move` with its id-collision and `--drop-deps` rules
   - the TUI `m` key
-  - the launch restriction
-- Command table: a `wn move` row, and an updated `wn add` row.
+- Command table: a `wn move` row, and updated `wn add` and `wn project add` rows.
+- Settings reference: `default_project`.
