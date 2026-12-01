@@ -11,10 +11,10 @@ import (
 )
 
 type wnClaimIn struct {
-	ID   string `json:"id,omitempty" jsonschema:"Work item id; omit for current task"`
-	For  string `json:"for,omitempty" jsonschema:"Duration (e.g. 30m, 1h). Optional; when omitted, uses default (1h) so agents can renew without losing context"`
-	By   string `json:"by,omitempty" jsonschema:"Optional worker id for logging"`
-	Root string `json:"root,omitempty" jsonschema:"Optional project root path (directory containing .wn); if omitted, uses process cwd"`
+	ID  string `json:"id,omitempty" jsonschema:"Work item id, or <project>:<id>; omit for current task"`
+	For string `json:"for,omitempty" jsonschema:"Duration (e.g. 30m, 1h). Optional; when omitted, uses default (1h) so agents can renew without losing context"`
+	By  string `json:"by,omitempty" jsonschema:"Optional worker id for logging"`
+	mcpScope
 }
 
 func handleWnClaim(ctx context.Context, req *mcp.CallToolRequest, in wnClaimIn) (*mcp.CallToolResult, any, error) {
@@ -32,14 +32,11 @@ func handleWnClaim(ctx context.Context, req *mcp.CallToolRequest, in wnClaimIn) 
 	if forMsg == "" {
 		forMsg = d.String()
 	}
-	return withStore(ctx, in.Root, func(store Store, root string) (*mcp.CallToolResult, error) {
-		meta, err := ReadMeta(root)
-		if err != nil {
-			return nil, err
-		}
-		id, err := ResolveItemID(meta.CurrentID, in.ID)
-		if err != nil {
-			return errResult("no id provided and no current task"), nil
+	return withTarget(ctx, in.mcpScope, in.ID, true, func(t mcpTarget) (*mcp.CallToolResult, error) {
+		store := t.Store
+		id, res, err := targetItemID(t, "no id provided and no current task")
+		if err != nil || res != nil {
+			return res, err
 		}
 		now := time.Now().UTC()
 		until := now.Add(d)
@@ -52,24 +49,21 @@ func handleWnClaim(ctx context.Context, req *mcp.CallToolRequest, in wnClaimIn) 
 		}); err != nil {
 			return errResult(err.Error()), nil
 		}
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("claimed %s for %s", id, forMsg)}}}, nil
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("claimed %s for %s", t.Display(id), forMsg)}}}, nil
 	})
 }
 
 type wnReleaseIn struct {
-	ID   string `json:"id,omitempty" jsonschema:"Work item id; omit for current task"`
-	Root string `json:"root,omitempty" jsonschema:"Optional project root path (directory containing .wn); if omitted, uses process cwd"`
+	ID string `json:"id,omitempty" jsonschema:"Work item id, or <project>:<id>; omit for current task"`
+	mcpScope
 }
 
 func handleWnRelease(ctx context.Context, req *mcp.CallToolRequest, in wnReleaseIn) (*mcp.CallToolResult, any, error) {
-	return withStore(ctx, in.Root, func(store Store, root string) (*mcp.CallToolResult, error) {
-		meta, err := ReadMeta(root)
-		if err != nil {
-			return nil, err
-		}
-		id, err := ResolveItemID(meta.CurrentID, in.ID)
-		if err != nil {
-			return errResult("no id provided and no current task"), nil
+	return withTarget(ctx, in.mcpScope, in.ID, true, func(t mcpTarget) (*mcp.CallToolResult, error) {
+		store := t.Store
+		id, res, err := targetItemID(t, "no id provided and no current task")
+		if err != nil || res != nil {
+			return res, err
 		}
 		now := time.Now().UTC()
 		if err := store.UpdateItem(id, func(it *Item) (*Item, error) {
@@ -82,31 +76,28 @@ func handleWnRelease(ctx context.Context, req *mcp.CallToolRequest, in wnRelease
 		}); err != nil {
 			return errResult(err.Error()), nil
 		}
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("released %s", id)}}}, nil
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("released %s", t.Display(id))}}}, nil
 	})
 }
 
 type wnPromptIn struct {
-	ParentID string `json:"parent_id,omitempty" jsonschema:"ID of the parent work item that will be blocked; defaults to current task"`
+	ParentID string `json:"parent_id,omitempty" jsonschema:"ID of the parent work item (or <project>:<id>) that will be blocked; defaults to current task"`
 	Question string `json:"question,omitempty" jsonschema:"The question or decision needed from the user"`
-	Root     string `json:"root,omitempty" jsonschema:"Optional project root path (directory containing .wn); if omitted, uses process cwd"`
+	mcpScope
 }
 
 func handleWnPrompt(ctx context.Context, req *mcp.CallToolRequest, in wnPromptIn) (*mcp.CallToolResult, any, error) {
 	if strings.TrimSpace(in.Question) == "" {
 		return errResult("question is required"), nil, nil
 	}
-	return withStore(ctx, in.Root, func(store Store, root string) (*mcp.CallToolResult, error) {
-		meta, err := ReadMeta(root)
-		if err != nil {
-			return nil, err
-		}
-		parentID, err := ResolveItemID(meta.CurrentID, in.ParentID)
-		if err != nil {
-			return errResult("no parent_id provided and no current task"), nil
+	return withTarget(ctx, in.mcpScope, in.ParentID, true, func(t mcpTarget) (*mcp.CallToolResult, error) {
+		store := t.Store
+		parentID, res, err := targetItemID(t, "no parent_id provided and no current task")
+		if err != nil || res != nil {
+			return res, err
 		}
 		if _, err := store.Get(parentID); err != nil {
-			return errResult(fmt.Sprintf("parent item %s not found", parentID)), nil
+			return errResult(fmt.Sprintf("parent item %s not found", t.Display(parentID))), nil
 		}
 		promptID, err := GenerateID(store)
 		if err != nil {
@@ -142,26 +133,26 @@ func handleWnPrompt(ctx context.Context, req *mcp.CallToolRequest, in wnPromptIn
 		}); err != nil {
 			return nil, err
 		}
-		out := map[string]string{"id": promptID}
+		out := map[string]string{"id": t.Display(promptID)}
 		raw, _ := json.Marshal(out)
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}}, nil
 	})
 }
 
 type wnRespondIn struct {
-	ID     string `json:"id,omitempty" jsonschema:"ID of the prompt item to respond to; defaults to current task"`
+	ID     string `json:"id,omitempty" jsonschema:"ID of the prompt item to respond to (or <project>:<id>); defaults to current task"`
 	Answer string `json:"answer" jsonschema:"The response to the question"`
-	Root   string `json:"root,omitempty" jsonschema:"Optional project root path (directory containing .wn); if omitted, uses process cwd"`
+	mcpScope
 }
 
 func handleWnRespond(ctx context.Context, req *mcp.CallToolRequest, in wnRespondIn) (*mcp.CallToolResult, any, error) {
-	return withItem(ctx, in.Root, in.ID, func(store Store, item *Item) (*mcp.CallToolResult, error) {
+	return withTargetItem(ctx, in.mcpScope, in.ID, true, func(t mcpTarget, item *Item) (*mcp.CallToolResult, error) {
 		if !item.PromptReady {
-			return errResult(fmt.Sprintf("item %s is not in prompt state", item.ID)), nil
+			return errResult(fmt.Sprintf("item %s is not in prompt state", t.Display(item.ID))), nil
 		}
 		now := time.Now().UTC()
 		answer := strings.TrimSpace(in.Answer)
-		if err := store.UpdateItem(item.ID, func(it *Item) (*Item, error) {
+		if err := t.Store.UpdateItem(item.ID, func(it *Item) (*Item, error) {
 			it.Done = true
 			it.DoneStatus = DoneStatusDone
 			it.PromptReady = false
@@ -180,7 +171,7 @@ func handleWnRespond(ctx context.Context, req *mcp.CallToolRequest, in wnRespond
 		}); err != nil {
 			return nil, err
 		}
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("responded to %s; prompt marked done", item.ID)}}}, nil
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("responded to %s; prompt marked done", t.Display(item.ID))}}}, nil
 	})
 }
 
@@ -188,7 +179,7 @@ type wnMergeIn struct {
 	Branch  string `json:"branch" jsonschema:"Feature branch name to squash-merge"`
 	Message string `json:"message" jsonschema:"Commit message for the squash merge commit"`
 	DryRun  bool   `json:"dry_run,omitempty" jsonschema:"If true, report what would happen without making changes"`
-	Root    string `json:"root,omitempty" jsonschema:"Optional project root path (directory containing .wn); if omitted, uses process cwd"`
+	mcpScope
 }
 
 func handleWnMerge(ctx context.Context, req *mcp.CallToolRequest, in wnMergeIn) (*mcp.CallToolResult, any, error) {
@@ -198,16 +189,16 @@ func handleWnMerge(ctx context.Context, req *mcp.CallToolRequest, in wnMergeIn) 
 	if strings.TrimSpace(in.Message) == "" {
 		return errResult("error: message is required"), nil, nil
 	}
-	return withStore(ctx, in.Root, func(store Store, root string) (*mcp.CallToolResult, error) {
-		result, err := SquashMerge(store, root, in.Branch, in.Message, in.DryRun)
+	return withTarget(ctx, in.mcpScope, "", true, func(t mcpTarget) (*mcp.CallToolResult, error) {
+		result, err := SquashMerge(t.Store, t.Root, in.Branch, in.Message, in.DryRun)
 		if err != nil {
 			return errResult(err.Error()), nil
 		}
 		var text string
 		if in.DryRun {
-			text = fmt.Sprintf("would squash-merge %s (item %s) into current HEAD", result.Branch, result.ItemID)
+			text = fmt.Sprintf("would squash-merge %s (item %s) into current HEAD", result.Branch, t.Display(result.ItemID))
 		} else {
-			text = fmt.Sprintf("merged %s → %s (item %s marked done)", result.Branch, result.CommitHash[:7], result.ItemID)
+			text = fmt.Sprintf("merged %s → %s (item %s marked done)", result.Branch, result.CommitHash[:7], t.Display(result.ItemID))
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil
 	})

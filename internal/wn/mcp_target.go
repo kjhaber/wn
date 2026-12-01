@@ -162,3 +162,34 @@ func withTargetItem(ctx context.Context, scope mcpScope, idArg string, write boo
 		return fn(t, item)
 	})
 }
+
+// targetItemID resolves the target's id, falling back to its project's current item.
+// A non-nil result is a user-facing error (noIDMsg when there is neither).
+func targetItemID(t mcpTarget, noIDMsg string) (string, *mcp.CallToolResult, error) {
+	meta, err := ReadMeta(t.Root)
+	if err != nil {
+		return "", nil, err
+	}
+	id, err := ResolveItemID(meta.CurrentID, t.ID)
+	if err != nil {
+		return "", errResult(noIDMsg), nil
+	}
+	return id, nil, nil
+}
+
+// siblingID resolves a second item id (e.g. the "on" of wn_depend) that must live in the
+// same project as t. An unqualified id is taken to be in t's project; a qualified id is
+// resolved as a write target and must name the same project.
+func siblingID(scope mcpScope, t mcpTarget, other string) (string, *mcp.CallToolResult, error) {
+	if _, _, ok := SplitQualifiedID(other); !ok {
+		return other, nil, nil
+	}
+	o, res, err := resolveMCPTarget(mcpScope{Root: scope.Root}, other, true)
+	if err != nil || res != nil {
+		return "", res, err
+	}
+	if !SameRoot(o.Root, t.Root) {
+		return "", errResult(ErrDifferentProjects.Error()), nil
+	}
+	return o.ID, nil, nil
+}

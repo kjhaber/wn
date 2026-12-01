@@ -44,7 +44,7 @@ type wnSettingsSetIn struct {
 	Key   string `json:"key" jsonschema:"Dot-notation settings key to write (e.g. sort, runners.tmux-claude.cmd)"`
 	Value string `json:"value" jsonschema:"Value to set. JSON values (true, 42, {\"cmd\":\"...\"}) are stored as their JSON type; plain strings are stored as strings."`
 	Scope string `json:"scope" jsonschema:"Settings scope: user, user-local, project, or project-local"`
-	Root  string `json:"root,omitempty" jsonschema:"Optional project root path (directory containing .wn); if omitted, uses process cwd"`
+	mcpScope
 }
 
 func handleWnSettingsSet(_ context.Context, _ *mcp.CallToolRequest, in wnSettingsSetIn) (*mcp.CallToolResult, any, error) {
@@ -53,6 +53,22 @@ func handleWnSettingsSet(_ context.Context, _ *mcp.CallToolRequest, in wnSetting
 	}
 
 	root := resolveSettingsRoot(in.Root)
+	if in.Project != "" {
+		reg, err := LoadRegistry()
+		if err != nil {
+			return nil, nil, err
+		}
+		projRoot, err := reg.AvailableRoot(in.Project)
+		if err != nil {
+			return errResult(err.Error()), nil, nil
+		}
+		if root == "" || !SameRoot(projRoot, root) {
+			if !mcpCrossProjectEnabled() {
+				return errResult(mcpCrossProjectGate), nil, nil
+			}
+			root = projRoot
+		}
+	}
 
 	path, err := resolveSettingsScopePath(in.Scope, root)
 	if err != nil {

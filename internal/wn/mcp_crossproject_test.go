@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -222,5 +224,199 @@ func TestMCPSettingsGetProjectParam(t *testing.T) {
 	res = callMCP(t, ctx, s, "wn_settings_get", map[string]any{"key": "verify"})
 	if mcpResultText(res) == "make b-only" {
 		t.Errorf("own project leaked b's setting")
+	}
+}
+
+// treeSnapshot returns a map of relative file path -> contents under dir/.wn.
+func treeSnapshot(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	root := filepath.Join(dir, ".wn")
+	err := filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(root, p)
+		out[rel] = string(b)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestMCPWriteGateNoSideEffects(t *testing.T) {
+	ctx, s, _, bDir, cleanup := setupMCPMulti(t)
+	defer cleanup()
+	before := treeSnapshot(t, bDir)
+	calls := []struct {
+		tool string
+		args map[string]any
+	}{
+		{"wn_done", map[string]any{"id": "b:def456"}},
+		{"wn_done", map[string]any{"project": "b", "id": "def456"}},
+		{"wn_note_add", map[string]any{"id": "b:def456", "name": "k", "body": "v"}},
+		{"wn_claim", map[string]any{"id": "b:def456"}},
+		{"wn_depend", map[string]any{"id": "b:def456", "on": "abc123"}},
+		{"wn_settings_set", map[string]any{"project": "b", "key": "verify", "value": "x", "scope": "project"}},
+		{"wn_undone", map[string]any{"id": "b:def456"}},
+		{"wn_pick", map[string]any{"id": "b:abc123"}},
+		{"wn_release", map[string]any{"id": "b:def456"}},
+	}
+	for _, c := range calls {
+		res := callMCP(t, ctx, s, c.tool, c.args)
+		if !res.IsError || mcpResultText(res) != mcpGateText {
+			t.Errorf("%s %v: res = %q (isError=%v)", c.tool, c.args, mcpResultText(res), res.IsError)
+		}
+	}
+	after := treeSnapshot(t, bDir)
+	if !reflect.DeepEqual(before, after) {
+		t.Errorf("b's .wn changed:\nbefore=%v\nafter=%v", before, after)
+	}
+}
+
+func TestMCPDoneForeignWithSetting(t *testing.T) {
+	ctx, s, _, bDir, cleanup := setupMCPMulti(t)
+	defer cleanup()
+	enableCrossProject(t)
+	res := callMCP(t, ctx, s, "wn_done", map[string]any{"id": "b:def456"})
+	if res.IsError || mcpResultText(res) != "marked b:def456 done" {
+		t.Fatalf("res = %q", mcpResultText(res))
+	}
+	store, _ := NewFileStore(bDir)
+	if it, err := store.Get("def456"); err != nil || !it.Done {
+		t.Errorf("def456 not done: %v %v", it, err)
+	}
+}
+
+func TestMCPDoneOwnUnchanged(t *testing.T) {
+	ctx, s, _, _, cleanup := setupMCPMulti(t)
+	defer cleanup()
+	res := callMCP(t, ctx, s, "wn_done", map[string]any{"id": "abc123"})
+	if res.IsError || mcpResultText(res) != "marked abc123 done" {
+		t.Fatalf("res = %q", mcpResultText(res))
+	}
+}
+
+func TestMCPDependSameProjectRequired(t *testing.T) {
+	ctx, s, _, _, cleanup := setupMCPMulti(t)
+	defer cleanup()
+	enableCrossProject(t)
+	res := callMCP(t, ctx, s, "wn_depend", map[string]any{"id": "b:def456", "on": "a:abc123"})
+	if !res.IsError || mcpResultText(res) != "items are in different projects" {
+		t.Fatalf("res = %q", mcpResultText(res))
+	}
+	// Bare "on" is resolved in the first id's project.
+	res = callMCP(t, ctx, s, "wn_depend", map[string]any{"id": "b:def456", "on": "abc123"})
+	if res.IsError || !strings.Contains(mcpResultText(res), "b:def456 now depends on b:abc123") {
+		t.Fatalf("res = %q", mcpResultText(res))
+	}
+}
+
+func TestMCPNextGlobalForeignGated(t *testing.T) {
+	ctx, s, aDir, bDir, cleanup := setupMCPMulti(t)
+	defer cleanup()
+	storeA, _ := NewFileStore(aDir)
+	if err := storeA.UpdateItem("abc123", func(it *Item) (*Item, error) { it.Done = true; return it, nil }); err != nil {
+		t.Fatal(err)
+	}
+	storeB, _ := NewFileStore(bDir)
+	if err := storeB.UpdateItem("abc123", func(it *Item) (*Item, error) { it.Done = true; return it, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteMeta(bDir, Meta{CurrentID: "abc123"}); err != nil {
+		t.Fatal(err)
+	}
+	before := treeSnapshot(t, bDir)
+	res := callMCP(t, ctx, s, "wn_next", map[string]any{"global": true})
+	want := "next item is b:def456; " + mcpGateText
+	if !res.IsError || mcpResultText(res) != want {
+		t.Fatalf("res = %q", mcpResultText(res))
+	}
+	if !reflect.DeepEqual(before, treeSnapshot(t, bDir)) {
+		t.Errorf("b changed")
+	}
+}
+
+func TestMCPNextGlobalWithSetting(t *testing.T) {
+	ctx, s, aDir, bDir, cleanup := setupMCPMulti(t)
+	defer cleanup()
+	enableCrossProject(t)
+	storeA, _ := NewFileStore(aDir)
+	if err := storeA.UpdateItem("abc123", func(it *Item) (*Item, error) { it.Done = true; return it, nil }); err != nil {
+		t.Fatal(err)
+	}
+	storeB, _ := NewFileStore(bDir)
+	if err := storeB.UpdateItem("abc123", func(it *Item) (*Item, error) { it.Done = true; return it, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteMeta(bDir, Meta{CurrentID: "abc123"}); err != nil {
+		t.Fatal(err)
+	}
+	res := callMCP(t, ctx, s, "wn_next", map[string]any{"global": true, "claim_for": "30m"})
+	if res.IsError || !strings.Contains(mcpResultText(res), `"b:def456"`) {
+		t.Fatalf("res = %q", mcpResultText(res))
+	}
+	meta, _ := ReadMeta(bDir)
+	if meta.CurrentID != "def456" {
+		t.Errorf("b current = %q", meta.CurrentID)
+	}
+	it, _ := storeB.Get("def456")
+	if it.InProgressUntil.IsZero() {
+		t.Errorf("def456 not claimed")
+	}
+}
+
+func TestMCPMoveIntoForeignAllowed(t *testing.T) {
+	ctx, s, aDir, bDir, cleanup := setupMCPMulti(t)
+	defer cleanup()
+	res := callMCP(t, ctx, s, "wn_move", map[string]any{"id": "abc123", "to": "b"})
+	if res.IsError {
+		t.Fatalf("error: %q", mcpResultText(res))
+	}
+	text := mcpResultText(res)
+	if !strings.HasPrefix(text, "moved a:abc123 → b:") || strings.HasPrefix(text, "moved a:abc123 → b:abc123") {
+		t.Errorf("text = %q", text)
+	}
+	if !strings.Contains(text, "id changed: abc123 already exists in b") {
+		t.Errorf("text = %q", text)
+	}
+	storeA, _ := NewFileStore(aDir)
+	if _, err := storeA.Get("abc123"); err == nil {
+		t.Errorf("abc123 still in a")
+	}
+	storeB, _ := NewFileStore(bDir)
+	if items, _ := storeB.List(); len(items) != 3 {
+		t.Errorf("b has %d items", len(items))
+	}
+}
+
+func TestMCPMoveFromForeignGated(t *testing.T) {
+	ctx, s, _, bDir, cleanup := setupMCPMulti(t)
+	defer cleanup()
+	before := treeSnapshot(t, bDir)
+	res := callMCP(t, ctx, s, "wn_move", map[string]any{"id": "b:def456", "to": "a"})
+	if !res.IsError || mcpResultText(res) != mcpGateText {
+		t.Fatalf("res = %q", mcpResultText(res))
+	}
+	if !reflect.DeepEqual(before, treeSnapshot(t, bDir)) {
+		t.Errorf("b changed")
+	}
+}
+
+func TestMCPVerifyForeignGated(t *testing.T) {
+	ctx, s, _, _, cleanup := setupMCPMulti(t)
+	defer cleanup()
+	res := callMCP(t, ctx, s, "wn_verify", map[string]any{"project": "b"})
+	if !res.IsError || mcpResultText(res) != mcpGateText {
+		t.Fatalf("res = %q", mcpResultText(res))
 	}
 }

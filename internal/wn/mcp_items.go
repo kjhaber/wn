@@ -138,15 +138,15 @@ func uniqueStrings(s []string) []string {
 }
 
 type wnDoneIn struct {
-	ID      string `json:"id" jsonschema:"Work item id (6-char hex)"`
+	ID      string `json:"id" jsonschema:"Work item id (6-char hex), or <project>:<id>"`
 	Message string `json:"message,omitempty" jsonschema:"Completion message"`
-	Root    string `json:"root,omitempty" jsonschema:"Optional project root path (directory containing .wn); if omitted, uses process cwd"`
+	mcpScope
 }
 
 func handleWnDone(ctx context.Context, req *mcp.CallToolRequest, in wnDoneIn) (*mcp.CallToolResult, any, error) {
-	return withStore(ctx, in.Root, func(store Store, _ string) (*mcp.CallToolResult, error) {
+	return withTarget(ctx, in.mcpScope, in.ID, true, func(t mcpTarget) (*mcp.CallToolResult, error) {
 		now := time.Now().UTC()
-		if err := store.UpdateItem(in.ID, func(it *Item) (*Item, error) {
+		if err := t.Store.UpdateItem(t.ID, func(it *Item) (*Item, error) {
 			it.Done = true
 			it.DoneMessage = in.Message
 			it.DoneStatus = DoneStatusDone
@@ -157,19 +157,19 @@ func handleWnDone(ctx context.Context, req *mcp.CallToolRequest, in wnDoneIn) (*
 		}); err != nil {
 			return errResult(err.Error()), nil
 		}
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("marked %s done", in.ID)}}}, nil
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("marked %s done", t.Display(t.ID))}}}, nil
 	})
 }
 
 type wnUndoneIn struct {
-	ID   string `json:"id" jsonschema:"Work item id"`
-	Root string `json:"root,omitempty" jsonschema:"Optional project root path (directory containing .wn); if omitted, uses process cwd"`
+	ID string `json:"id" jsonschema:"Work item id, or <project>:<id>"`
+	mcpScope
 }
 
 func handleWnUndone(ctx context.Context, req *mcp.CallToolRequest, in wnUndoneIn) (*mcp.CallToolResult, any, error) {
-	return withStore(ctx, in.Root, func(store Store, _ string) (*mcp.CallToolResult, error) {
+	return withTarget(ctx, in.mcpScope, in.ID, true, func(t mcpTarget) (*mcp.CallToolResult, error) {
 		now := time.Now().UTC()
-		if err := store.UpdateItem(in.ID, func(it *Item) (*Item, error) {
+		if err := t.Store.UpdateItem(t.ID, func(it *Item) (*Item, error) {
 			it.Done = false
 			it.DoneMessage = ""
 			it.DoneStatus = ""
@@ -180,17 +180,17 @@ func handleWnUndone(ctx context.Context, req *mcp.CallToolRequest, in wnUndoneIn
 		}); err != nil {
 			return errResult(err.Error()), nil
 		}
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("marked %s undone", in.ID)}}}, nil
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("marked %s undone", t.Display(t.ID))}}}, nil
 	})
 }
 
 type wnDescIn struct {
-	ID   string `json:"id,omitempty" jsonschema:"Work item id; omit for current task"`
-	Root string `json:"root,omitempty" jsonschema:"Optional project root path (directory containing .wn); if omitted, uses process cwd"`
+	ID string `json:"id,omitempty" jsonschema:"Work item id, or <project>:<id>; omit for current task"`
+	mcpScope
 }
 
 func handleWnDesc(ctx context.Context, req *mcp.CallToolRequest, in wnDescIn) (*mcp.CallToolResult, any, error) {
-	return withItem(ctx, in.Root, in.ID, func(_ Store, item *Item) (*mcp.CallToolResult, error) {
+	return withTargetItem(ctx, in.mcpScope, in.ID, true, func(_ mcpTarget, item *Item) (*mcp.CallToolResult, error) {
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: PromptBody(item.Description)}}}, nil
 	})
 }

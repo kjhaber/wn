@@ -77,21 +77,18 @@ func handleWnNoteSearch(ctx context.Context, req *mcp.CallToolRequest, in wnNote
 }
 
 type wnNoteAddIn struct {
-	ID   string `json:"id,omitempty" jsonschema:"Work item id; omit for current task"`
+	ID   string `json:"id,omitempty" jsonschema:"Work item id, or <project>:<id>; omit for current task"`
 	Name string `json:"name" jsonschema:"Note name (alphanumeric, slash, underscore, hyphen, 1-32 chars; or wn:<name> for special notes e.g. wn:branch)"`
 	Body string `json:"body,omitempty" jsonschema:"Note text; omit or leave empty to store an empty note. For wn:branch specifically, omitting body auto-detects the current git branch from the process cwd."`
-	Root string `json:"root,omitempty" jsonschema:"Optional project root path (directory containing .wn); if omitted, uses process cwd"`
+	mcpScope
 }
 
 func handleWnNoteAdd(ctx context.Context, req *mcp.CallToolRequest, in wnNoteAddIn) (*mcp.CallToolResult, any, error) {
-	return withStore(ctx, in.Root, func(store Store, root string) (*mcp.CallToolResult, error) {
-		meta, err := ReadMeta(root)
-		if err != nil {
-			return nil, err
-		}
-		id, err := ResolveItemID(meta.CurrentID, in.ID)
-		if err != nil {
-			return errResult("no id provided and no current task"), nil
+	return withTarget(ctx, in.mcpScope, in.ID, true, func(t mcpTarget) (*mcp.CallToolResult, error) {
+		store := t.Store
+		id, res, err := targetItemID(t, "no id provided and no current task")
+		if err != nil || res != nil {
+			return res, err
 		}
 		if !ValidNoteName(in.Name) {
 			return errResult(fmt.Sprintf("invalid note name %q (alphanumeric, slash, underscore, hyphen, 1-32 chars; or wn:<name> for special notes)", in.Name)), nil
@@ -114,7 +111,7 @@ func handleWnNoteAdd(ctx context.Context, req *mcp.CallToolRequest, in wnNoteAdd
 		case trimmed == "" && in.Name == NoteNameCommit:
 			return errResult("wn:commit requires a commit hash"), nil
 		case in.Name == NoteNameCommit:
-			exists, err := CommitExists(root, trimmed)
+			exists, err := CommitExists(t.Root, trimmed)
 			if err != nil {
 				return errResult(fmt.Sprintf("wn:commit: %v", err)), nil
 			}
@@ -138,26 +135,23 @@ func handleWnNoteAdd(ctx context.Context, req *mcp.CallToolRequest, in wnNoteAdd
 		}); err != nil {
 			return errResult(err.Error()), nil
 		}
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("note %q added/updated on %s", in.Name, id)}}}, nil
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("note %q added/updated on %s", in.Name, t.Display(id))}}}, nil
 	})
 }
 
 type wnNoteEditIn struct {
-	ID   string `json:"id,omitempty" jsonschema:"Work item id; omit for current task"`
+	ID   string `json:"id,omitempty" jsonschema:"Work item id, or <project>:<id>; omit for current task"`
 	Name string `json:"name" jsonschema:"Note name to edit"`
 	Body string `json:"body" jsonschema:"New note text"`
-	Root string `json:"root,omitempty" jsonschema:"Optional project root path (directory containing .wn); if omitted, uses process cwd"`
+	mcpScope
 }
 
 func handleWnNoteEdit(ctx context.Context, req *mcp.CallToolRequest, in wnNoteEditIn) (*mcp.CallToolResult, any, error) {
-	return withStore(ctx, in.Root, func(store Store, root string) (*mcp.CallToolResult, error) {
-		meta, err := ReadMeta(root)
-		if err != nil {
-			return nil, err
-		}
-		id, err := ResolveItemID(meta.CurrentID, in.ID)
-		if err != nil {
-			return errResult("no id provided and no current task"), nil
+	return withTarget(ctx, in.mcpScope, in.ID, true, func(t mcpTarget) (*mcp.CallToolResult, error) {
+		store := t.Store
+		id, res, err := targetItemID(t, "no id provided and no current task")
+		if err != nil || res != nil {
+			return res, err
 		}
 		if in.Name == "" {
 			return errResult("name is required"), nil
@@ -177,25 +171,22 @@ func handleWnNoteEdit(ctx context.Context, req *mcp.CallToolRequest, in wnNoteEd
 		}); err != nil {
 			return errResult(err.Error()), nil
 		}
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("note %q updated on %s", in.Name, id)}}}, nil
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("note %q updated on %s", in.Name, t.Display(id))}}}, nil
 	})
 }
 
 type wnNoteRmIn struct {
-	ID   string `json:"id,omitempty" jsonschema:"Work item id; omit for current task"`
+	ID   string `json:"id,omitempty" jsonschema:"Work item id, or <project>:<id>; omit for current task"`
 	Name string `json:"name" jsonschema:"Note name to remove"`
-	Root string `json:"root,omitempty" jsonschema:"Optional project root path (directory containing .wn); if omitted, uses process cwd"`
+	mcpScope
 }
 
 func handleWnNoteRm(ctx context.Context, req *mcp.CallToolRequest, in wnNoteRmIn) (*mcp.CallToolResult, any, error) {
-	return withStore(ctx, in.Root, func(store Store, root string) (*mcp.CallToolResult, error) {
-		meta, err := ReadMeta(root)
-		if err != nil {
-			return nil, err
-		}
-		id, err := ResolveItemID(meta.CurrentID, in.ID)
-		if err != nil {
-			return errResult("no id provided and no current task"), nil
+	return withTarget(ctx, in.mcpScope, in.ID, true, func(t mcpTarget) (*mcp.CallToolResult, error) {
+		store := t.Store
+		id, res, err := targetItemID(t, "no id provided and no current task")
+		if err != nil || res != nil {
+			return res, err
 		}
 		if in.Name == "" {
 			return errResult("name is required"), nil
@@ -211,6 +202,6 @@ func handleWnNoteRm(ctx context.Context, req *mcp.CallToolRequest, in wnNoteRmIn
 		}); err != nil {
 			return errResult(err.Error()), nil
 		}
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("note %q removed from %s", in.Name, id)}}}, nil
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("note %q removed from %s", in.Name, t.Display(id))}}}, nil
 	})
 }
