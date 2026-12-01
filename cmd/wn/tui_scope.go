@@ -60,18 +60,20 @@ func (m tuiModel) toProjectToGlobal() (tuiModel, tea.Cmd) {
 		m.msg = "no registered projects; use 'wn project add'"
 		return m, nil
 	}
-	selectedID := ""
-	if it := m.selected(); it != nil && m.projectName != "" {
-		selectedID = wn.QualifyID(m.projectName, it.ID)
-	}
-	registered := m.projectName != ""
+	name := m.projectName
+	registered := name != ""
 	if !registered {
 		for _, ps := range reg.List() {
 			if wn.SameRoot(ps.Path, m.root) {
 				registered = true
+				name = ps.Name
 				break
 			}
 		}
+	}
+	selectedID := ""
+	if it := m.selected(); it != nil && name != "" {
+		selectedID = wn.QualifyID(name, it.ID)
 	}
 	settings, err := wn.ReadSettingsInRoot("")
 	if err != nil {

@@ -146,3 +146,19 @@ func TestToggleScopeUnregisteredHomeHint(t *testing.T) {
 		t.Errorf("msg = %q", got.msg)
 	}
 }
+
+func TestToggleScopeProjectToGlobalKeepsCursorWithoutProjectName(t *testing.T) {
+	aDir, _ := setupTwoProjects(t)
+	m := projectTUIFor(t, aDir, "")
+	m = selectID(t, m, "abc123")
+	m = pressP(m)
+	if !m.global {
+		t.Fatalf("not global; err=%v", m.err)
+	}
+	if it := m.selected(); it == nil || it.ID != "a:abc123" {
+		t.Errorf("selected = %v", it)
+	}
+	if m.msg != "" {
+		t.Errorf("unexpected msg %q", m.msg)
+	}
+}
