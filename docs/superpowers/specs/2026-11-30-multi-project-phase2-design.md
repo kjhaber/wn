@@ -1,7 +1,7 @@
 # Multi-project wn — Phase 2: Global list & TUI — design
 
 Date: 2026-11-30
-Status: Approved for spec review
+Status: Approved (2026-12-01); clarifications from planning appended
 Parent design: `docs/superpowers/specs/2026-11-30-multi-project-design.md`
 Depends on: Phase 1 (registry, `ResolveTarget`, `-p/-g`, `proj:id`)
 
@@ -188,6 +188,19 @@ Integration (`cmd/wn/`):
   `--json` includes `project`.
 - `wn next -g` picks across projects and sets current in the right project.
 - Inside a project with no flags: existing list/next/tui tests unchanged.
+
+## Clarifications from planning (2026-12-01)
+
+Reading the code turned up these points. They refine the sections above, and where they differ, they win.
+
+- **C1 Header.** The TUI left header keeps ` Items (N)` and adds a scope badge: `[all:<projects>]` in global scope, and `[<name>]` in project scope when the root is a registered project. An unregistered project shows no badge, so its header is unchanged. A group-mode badge shows only when the mode differs from the scope's default (`project` in global, `status` in project scope).
+- **C2 `wn next -g`** uses the same algorithm as project-scope `wn next` (`NextUndoneItem`: dependency order, with the `--tag` flag), run over the MultiStore. Project-scope `next` uses neither the sort spec nor `next.tag`, so global `next` doesn't either. This replaces "user-level sort spec and `next.tag`" above.
+- **C3 `wn list` grouping.** `wn list` already has `--group tags|status`. In global scope the default group is `project`, and `--group` overrides it. `--group project` outside global scope is an error. `--no-group` gives a flat list. `--json` ignores the *default* grouping, while `--json` with an explicit `--group` stays an error as today.
+- **C4 Per-item settings in the TUI.** The TUI reads settings only for sorting, which uses user-level settings in global scope. Launch `>` already runs `wn launch <id>` as a subprocess, so passing the qualified id makes phase 1 resolution pick that project's root and runner settings. Only current-item (`meta.json`) updates and id generation need explicit routing via `RootFor`/`StoreFor`.
+- **C5 Watchers.** `runTUI` starts a single fsnotify watcher once, covering the home project and every available registered project, and keeps it across `p` toggles. In project scope, events from other projects just trigger a harmless reload.
+- **C6 State file.** On quit, state is saved for the scope active at that moment. Loading a project-scope state with `groupMode: "project"` normalizes it to `status`.
+- **C7 `p` edge cases.** Switching global → project with no item selected uses `homeRoot`. If `homeRoot` is also empty, it shows the error `select an item to switch to its project`. Switching project → global from an unregistered project shows the message `this project is not registered; use 'wn project add' to include it`.
+- **C8 `a` chooser.** The project chooser is a footer line: `add to: <name>  (←/→ choose, enter confirm, esc cancel)`.
 
 ## Documentation
 
