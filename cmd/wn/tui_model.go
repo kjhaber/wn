@@ -221,8 +221,11 @@ type tuiModel struct {
 	scopeGen       int    // incremented on scope toggle; stale loads are ignored
 	lastSkippedMsg string // last skipped-project message shown
 
-	choosing       bool   // global scope: add-project chooser is open
-	chooseIdx      int    // index into multi.Projects() while choosing
+	choosing       bool // footer project chooser is open (add or move)
+	chooseIdx      int  // index into chooseChoices while choosing
+	chooseChoices  []string
+	chooseAction   tuiChooseAction
+	chooseMoveID   string // item id (as shown in the list) being moved
 	lastAddProject string // project last added to via the chooser
 
 	watchCh <-chan struct{} // non-nil when fsnotify watcher is active; nil falls back to polling
@@ -268,6 +271,17 @@ func newTUI(store wn.Store, root string, settings wn.Settings, currentID string,
 
 // newGlobalTUI builds a model over all registered projects. The group mode
 // defaults to "project".
+// tuiChooseAction says what the footer chooser will do on confirm.
+type tuiChooseAction int
+
+const (
+	tuiChooseAdd tuiChooseAction = iota
+	tuiChooseMove
+)
+
+// tuiBootstrapChoice is the add-chooser label that creates the inbox project.
+const tuiBootstrapChoice = "inbox (new)"
+
 func newGlobalTUI(multi *wn.MultiStore, homeRoot string, settings wn.Settings, state tuiState) tuiModel {
 	m := newTUI(multi, "", settings, "", state)
 	if state.GroupMode == "" {

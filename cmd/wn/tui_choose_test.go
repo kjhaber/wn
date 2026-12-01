@@ -17,6 +17,7 @@ func keyType(m tuiModel, t tea.KeyType) tuiModel {
 
 func TestGlobalTUIAddOpensChooser(t *testing.T) {
 	m, _, _ := setupGlobalTUI(t)
+	m.defaultProject = "a" // a set default suppresses the inbox bootstrap choice
 	m = loadGlobal(t, m)
 	m = mustKey(m, "a")
 	if !m.choosing {
@@ -37,6 +38,7 @@ func TestGlobalTUIAddOpensChooser(t *testing.T) {
 func TestGlobalTUIAddChooserDefaultsToHome(t *testing.T) {
 	m, _, bDir := setupGlobalTUI(t)
 	m.homeRoot = bDir
+	m.defaultProject = "zzz" // unavailable default: falls back to the home project
 	m = loadGlobal(t, m)
 	m = mustKey(m, "a")
 	if !m.choosing || tuiComputeFooterLayout(m).chosen != "b" {
@@ -46,6 +48,7 @@ func TestGlobalTUIAddChooserDefaultsToHome(t *testing.T) {
 
 func TestGlobalTUIChooserCycles(t *testing.T) {
 	m, _, _ := setupGlobalTUI(t)
+	m.defaultProject = "a"
 	m = loadGlobal(t, m)
 	m = mustKey(m, "a")
 	m = mustKey2(m, "right")
@@ -146,6 +149,7 @@ func TestGlobalTUIAddDefaultsToLastProject(t *testing.T) {
 
 func TestGlobalTUIAddNoProjects(t *testing.T) {
 	m, _, _ := setupGlobalTUI(t)
+	m.defaultProject = "a"
 	m.multi, _ = wn.NewMultiStore(&wn.Registry{}, nil)
 	m = mustKey(m, "a")
 	if m.choosing || m.msg != "no registered projects; use 'wn project add'" {

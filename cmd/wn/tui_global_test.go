@@ -497,3 +497,189 @@ func TestGlobalTUIDefaultGroupFirstAndLabeled(t *testing.T) {
 		t.Errorf("first header = %q", first)
 	}
 }
+
+// --- default-aware add and move ---
+
+func pressEnterUpdate(m tuiModel) tuiModel {
+	mm, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	return mm.(tuiModel)
+}
+
+func TestGlobalTUIAddPreselectsDefault(t *testing.T) {
+	m, _, _ := setupGlobalTUI(t)
+	m.defaultProject = "b"
+	m = loadGlobal(t, m)
+	m = mustKey(m, "a")
+	if len(m.chooseChoices) == 0 || m.chooseChoices[0] != "b" {
+		t.Fatalf("choices = %v", m.chooseChoices)
+	}
+	if got := tuiComputeFooterLayout(m).chosen; got != "b" {
+		t.Errorf("chosen = %q", got)
+	}
+}
+
+func TestGlobalTUIAddOffersInboxBootstrap(t *testing.T) {
+	m, _, _ := setupGlobalTUI(t)
+	m = loadGlobal(t, m)
+	m = mustKey(m, "a")
+	if len(m.chooseChoices) == 0 || m.chooseChoices[0] != tuiBootstrapChoice || tuiBootstrapChoice != "inbox (new)" {
+		t.Fatalf("choices = %v", m.chooseChoices)
+	}
+	if got := tuiComputeFooterLayout(m).chosen; got != tuiBootstrapChoice {
+		t.Fatalf("chosen = %q", got)
+	}
+	t.Setenv("EDITOR", "true")
+	mm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = mm.(tuiModel)
+	if cmd == nil {
+		t.Fatalf("no editor cmd; err=%v", m.err)
+	}
+	tmp := filepath.Join(t.TempDir(), "x.txt")
+	if err := os.WriteFile(tmp, []byte("captured\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, _ = m.handleEditor(tuiEditorMsg{action: tuiEditorAdd, project: tuiBootstrapChoice, tmpFile: tmp})
+	if m.err != nil {
+		t.Fatal(m.err)
+	}
+	inbox, _ := wn.InboxRoot()
+	st, err := wn.NewFileStore(inbox)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, _ := st.List()
+	if len(items) != 1 || items[0].Description != "captured" {
+		t.Fatalf("inbox items = %v", items)
+	}
+	if m.defaultProject != "inbox" {
+		t.Errorf("defaultProject = %q", m.defaultProject)
+	}
+	if !strings.HasPrefix(m.msg, "added: inbox:") {
+		t.Errorf("msg = %q", m.msg)
+	}
+	m = mustKey(m, "a")
+	for _, c := range m.chooseChoices {
+		if c == tuiBootstrapChoice {
+			t.Errorf("bootstrap still offered: %v", m.chooseChoices)
+		}
+	}
+	if m.chooseChoices[0] != "inbox" {
+		t.Errorf("choices = %v", m.chooseChoices)
+	}
+}
+
+func TestTUIMoveOpensChooserExcludingOwn(t *testing.T) {
+	m, aDir, _ := setupGlobalTUI(t)
+	m = loadGlobal(t, m)
+	m = selectID(t, m, "a:abc123")
+	m = mustKey(m, "m")
+	if !m.choosing || strings.Join(m.chooseChoices, ",") != "b" {
+		t.Fatalf("choosing=%v choices=%v msg=%q", m.choosing, m.chooseChoices, m.msg)
+	}
+	fl := tuiComputeFooterLayout(m)
+	if fl.msg != "move to: b  (←/→ choose, enter confirm, esc cancel)" {
+		t.Errorf("msg = %q", fl.msg)
+	}
+	pm := projectTUIFor(t, aDir, "a")
+	pm = selectID(t, pm, "abc123")
+	pm = mustKey(pm, "m")
+	if !pm.choosing || strings.Join(pm.chooseChoices, ",") != "b" {
+		t.Errorf("project scope: choosing=%v choices=%v", pm.choosing, pm.chooseChoices)
+	}
+}
+
+func TestGlobalTUIMoveMovesAndCursorFollows(t *testing.T) {
+	m, aDir, _ := setupGlobalTUI(t)
+	m = loadGlobal(t, m)
+	m = selectID(t, m, "b:def456")
+	m = mustKey(m, "m")
+	m = pressEnterUpdate(m)
+	if m.err != nil {
+		t.Fatal(m.err)
+	}
+	st, _ := wn.NewFileStore(aDir)
+	if _, err := st.Get("def456"); err != nil {
+		t.Errorf("not in a: %v", err)
+	}
+	if m.msg != "moved b:def456 → a:def456" {
+		t.Errorf("msg = %q", m.msg)
+	}
+	if it := m.selected(); it == nil || it.ID != "a:def456" {
+		t.Errorf("selected = %v", it)
+	}
+}
+
+func TestGlobalTUIMoveCollisionCursorFollows(t *testing.T) {
+	m, _, _ := setupGlobalTUI(t)
+	m = loadGlobal(t, m)
+	m = selectID(t, m, "b:abc123")
+	m = mustKey(m, "m")
+	m = pressEnterUpdate(m)
+	if m.err != nil {
+		t.Fatal(m.err)
+	}
+	it := m.selected()
+	if it == nil || !strings.HasPrefix(it.ID, "a:") || it.ID == "a:abc123" {
+		t.Fatalf("selected = %v msg=%q", it, m.msg)
+	}
+	if !strings.HasSuffix(m.msg, "→ "+it.ID) {
+		t.Errorf("msg = %q, id %s", m.msg, it.ID)
+	}
+}
+
+func TestTUIMoveDepsRefused(t *testing.T) {
+	m, _, bDir := setupGlobalTUI(t)
+	bst, _ := wn.NewFileStore(bDir)
+	it, _ := bst.Get("def456")
+	it.DependsOn = []string{"abc123"}
+	if err := bst.Put(it); err != nil {
+		t.Fatal(err)
+	}
+	m = loadGlobal(t, m)
+	m = selectID(t, m, "b:def456")
+	m = mustKey(m, "m")
+	m = pressEnterUpdate(m)
+	if m.err == nil || !strings.Contains(m.err.Error(), "use --drop-deps") {
+		t.Fatalf("err = %v", m.err)
+	}
+	if _, err := bst.Get("def456"); err != nil {
+		t.Errorf("item moved: %v", err)
+	}
+}
+
+func TestTUIMoveNoOtherProjects(t *testing.T) {
+	aDir, bDir := setupTwoProjects(t)
+	reg, _ := wn.LoadRegistry()
+	if err := reg.Remove("b"); err != nil {
+		t.Fatal(err)
+	}
+	if err := wn.SaveRegistry(reg); err != nil {
+		t.Fatal(err)
+	}
+	_ = bDir
+	m := projectTUIFor(t, aDir, "a")
+	m = selectID(t, m, "abc123")
+	m = mustKey(m, "m")
+	if m.choosing || m.msg != "no other projects to move to" {
+		t.Errorf("choosing=%v msg=%q", m.choosing, m.msg)
+	}
+}
+
+func TestProjectTUIMoveLeavesList(t *testing.T) {
+	aDir, _ := setupTwoProjects(t)
+	m := projectTUIFor(t, aDir, "a")
+	m = selectID(t, m, "abc123")
+	m = mustKey(m, "m")
+	m = pressEnterUpdate(m)
+	if m.err != nil {
+		t.Fatal(m.err)
+	}
+	for _, it := range m.items {
+		if it.ID == "abc123" {
+			t.Error("item still listed")
+		}
+	}
+	if !strings.HasPrefix(m.msg, "moved a:abc123 → b:") {
+		t.Errorf("msg = %q", m.msg)
+	}
+}

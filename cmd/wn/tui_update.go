@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -197,6 +199,9 @@ func (m tuiModel) handleKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
 
 	case "p":
 		return m.toggleScope()
+
+	case "m":
+		return m.openMoveChooser()
 
 	case "a":
 		if m.global {
@@ -560,32 +565,40 @@ func (m *tuiModel) clearCurrent(project, bare string) {
 
 // openChooser opens the add-project chooser in global scope.
 func (m tuiModel) openChooser() (tuiModel, tea.Cmd) {
-	projects := m.multi.Projects()
+	projects := append([]string(nil), m.multi.Projects()...)
+	sort.Slice(projects, func(i, j int) bool { return wn.ProjectLess(m.defaultProject)(projects[i], projects[j]) })
+	if m.defaultProject == "" && !slices.Contains(projects, "inbox") {
+		projects = append([]string{tuiBootstrapChoice}, projects...)
+	}
 	if len(projects) == 0 {
 		m.msg = "no registered projects; use 'wn project add'"
 		return m, nil
 	}
+	m.chooseChoices = projects
+	m.chooseAction = tuiChooseAdd
 	m.chooseIdx = m.defaultChooseIdx(projects)
 	m.choosing = true
 	return m, nil
 }
 
 func (m tuiModel) defaultChooseIdx(projects []string) int {
-	if m.lastAddProject != "" {
-		for i, p := range projects {
-			if p == m.lastAddProject {
-				return i
-			}
+	for _, want := range []string{m.lastAddProject, m.defaultProject} {
+		if want == "" {
+			continue
 		}
+		if i := slices.Index(projects, want); i >= 0 {
+			return i
+		}
+	}
+	if m.defaultProject == "" && len(projects) > 0 && projects[0] == tuiBootstrapChoice {
+		return 0
 	}
 	if m.homeRoot != "" {
 		if reg, err := wn.LoadRegistry(); err == nil {
 			for _, ps := range reg.List() {
 				if wn.SameRoot(ps.Path, m.homeRoot) {
-					for i, p := range projects {
-						if p == ps.Name {
-							return i
-						}
+					if i := slices.Index(projects, ps.Name); i >= 0 {
+						return i
 					}
 				}
 			}
@@ -594,9 +607,53 @@ func (m tuiModel) defaultChooseIdx(projects []string) int {
 	return 0
 }
 
+// openMoveChooser opens the move-to-project chooser for the selected item.
+func (m tuiModel) openMoveChooser() (tuiModel, tea.Cmd) {
+	it := m.selected()
+	if it == nil {
+		return m, nil
+	}
+	srcRoot, _, _, err := m.moveSource(it)
+	if err != nil {
+		m.err = err
+		return m, nil
+	}
+	reg, err := wn.LoadRegistry()
+	if err != nil {
+		m.err = err
+		return m, nil
+	}
+	var names []string
+	for _, ps := range reg.List() {
+		if ps.Status == "ok" && !wn.SameRoot(ps.Path, srcRoot) {
+			names = append(names, ps.Name)
+		}
+	}
+	if len(names) == 0 {
+		m.msg = "no other projects to move to"
+		return m, nil
+	}
+	less := wn.ProjectLess(m.defaultProject)
+	sort.Slice(names, func(i, j int) bool { return less(names[i], names[j]) })
+	m.chooseChoices = names
+	m.chooseAction = tuiChooseMove
+	m.chooseMoveID = it.ID
+	m.chooseIdx = 0
+	m.choosing = true
+	return m, nil
+}
+
+// moveSource returns the root, project name and bare id of the item to move.
+func (m tuiModel) moveSource(it *wn.Item) (root, project, bare string, err error) {
+	if m.multi == nil {
+		return m.root, m.projectName, it.ID, nil
+	}
+	root, project, bare, err = m.multi.RootFor(it.ID)
+	return root, project, bare, err
+}
+
 func (m tuiModel) handleChooseKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
-	projects := m.multi.Projects()
-	n := len(projects)
+	n := len(m.chooseChoices)
 	switch msg.String() {
 	case "right", "l":
 		if n > 0 {
@@ -614,13 +671,89 @@ func (m tuiModel) handleChooseKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
 		if m.chooseIdx < 0 || m.chooseIdx >= n {
 			return m, nil
 		}
-		return m.openEditorFor(tuiEditorAdd, "", projects[m.chooseIdx])
+		choice := m.chooseChoices[m.chooseIdx]
+		if m.chooseAction == tuiChooseMove {
+			return m.doMove(choice)
+		}
+		return m.openEditorFor(tuiEditorAdd, "", choice)
 	}
+	return m, nil
+}
+
+// doMove moves the item chosen in openMoveChooser into the named project.
+func (m tuiModel) doMove(dstName string) (tuiModel, tea.Cmd) {
+	var src *wn.Item
+	for _, it := range m.allItems {
+		if it.ID == m.chooseMoveID {
+			src = it
+			break
+		}
+	}
+	if src == nil {
+		m.err = fmt.Errorf("item %s not found", m.chooseMoveID)
+		return m, nil
+	}
+	srcRoot, srcName, bare, err := m.moveSource(src)
+	if err != nil {
+		m.err = err
+		return m, nil
+	}
+	reg, err := wn.LoadRegistry()
+	if err != nil {
+		m.err = err
+		return m, nil
+	}
+	dstRoot, err := reg.AvailableRoot(dstName)
+	if err != nil {
+		m.err = err
+		return m, nil
+	}
+	res, err := wn.MoveItem(wn.MoveEndpoint{Root: srcRoot, Name: srcName}, wn.MoveEndpoint{Root: dstRoot, Name: dstName}, bare, wn.MoveOptions{})
+	if err != nil {
+		m.err = err
+		return m, nil
+	}
+	newQualified := wn.QualifyID(dstName, res.NewID)
+	if m.global {
+		m.loadGlobalMeta()
+	} else if meta, err := wn.ReadMeta(m.root); err == nil {
+		m.currentID = meta.CurrentID
+	}
+	if err := m.reloadItems(); err != nil {
+		m.err = err
+		return m, nil
+	}
+	if m.global {
+		m.restoreCursor(newQualified)
+	}
+	m.refreshViewport()
+	m.msg = fmt.Sprintf("moved %s → %s", wn.QualifyID(srcName, bare), newQualified)
 	return m, nil
 }
 
 // addInProject creates a new item in the named project (global scope) and makes it that project's current.
 func (m tuiModel) addInProject(project, content string) (tuiModel, tea.Cmd) {
+	if project == tuiBootstrapChoice {
+		dp, err := wn.ResolveDefaultProject()
+		if err != nil {
+			m.err = err
+			return m, nil
+		}
+		reg, err := wn.LoadRegistry()
+		if err != nil {
+			m.err = err
+			return m, nil
+		}
+		multi, err := wn.NewMultiStore(reg, nil)
+		if err != nil {
+			m.err = err
+			return m, nil
+		}
+		m.multi, m.store = multi, multi
+		m.defaultProject = dp.Name
+		project = dp.Name
+		m.loadGlobalMeta()
+	}
 	st, err := m.multi.StoreFor(project)
 	if err != nil {
 		m.err = err
