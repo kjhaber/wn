@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/kjhaber/wn/internal/wn"
 )
 
 func captureStderr(t *testing.T, fn func()) string {
@@ -144,5 +146,74 @@ func TestListGlobalSkipsMissingProject(t *testing.T) {
 	}
 	if !strings.Contains(errOut, "skipping project b") {
 		t.Errorf("stderr = %q", errOut)
+	}
+}
+
+func TestNextGlobalSetsCurrentInOwningProject(t *testing.T) {
+	aDir, bDir := setupTwoProjects(t)
+	runCmd(t, []string{"done", "a:abc123"})
+	runCmd(t, []string{"done", "b:abc123"})
+	aBefore, err := wn.ReadMeta(aDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := runCmd(t, []string{"next"})
+	if !strings.Contains(out, "  b:def456: ") {
+		t.Errorf("out = %q", out)
+	}
+	bm, err := wn.ReadMeta(bDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bm.CurrentID != "def456" {
+		t.Errorf("b current = %q", bm.CurrentID)
+	}
+	am, err := wn.ReadMeta(aDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if am.CurrentID != aBefore.CurrentID {
+		t.Errorf("a current changed: %q -> %q", aBefore.CurrentID, am.CurrentID)
+	}
+}
+
+func TestNextGlobalClaim(t *testing.T) {
+	_, bDir := setupTwoProjects(t)
+	runCmd(t, []string{"done", "a:abc123"})
+	runCmd(t, []string{"done", "b:abc123"})
+	out := runCmd(t, []string{"next", "--claim", "30m"})
+	if !strings.Contains(out, "b:def456") || !strings.Contains(out, "claimed for 30m") {
+		t.Errorf("out = %q", out)
+	}
+	store, err := wn.NewFileStore(bDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	it, err := store.Get("def456")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it.InProgressUntil.IsZero() {
+		t.Error("InProgressUntil not set")
+	}
+}
+
+func TestNextGlobalNone(t *testing.T) {
+	setupTwoProjects(t)
+	for _, id := range []string{"a:abc123", "b:abc123", "b:def456"} {
+		runCmd(t, []string{"done", id})
+	}
+	out := runCmd(t, []string{"next"})
+	if !strings.Contains(out, "No next task.") {
+		t.Errorf("out = %q", out)
+	}
+}
+
+func TestNextProjectScopeUnchanged(t *testing.T) {
+	aDir, _ := setupTwoProjects(t)
+	t.Chdir(aDir)
+	out := runCmd(t, []string{"next"})
+	if !strings.Contains(out, "  abc123: ") || strings.Contains(out, "a:abc123") {
+		t.Errorf("out = %q", out)
 	}
 }

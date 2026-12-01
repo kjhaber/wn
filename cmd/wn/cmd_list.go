@@ -285,10 +285,11 @@ func newNextCmd() *cobra.Command {
 }
 
 func runNext(cmd *cobra.Command, args []string, flags *nextFlags) error {
-	cc, err := newCmdCtx("")
+	sc, err := newScopeCtx()
 	if err != nil {
 		return err
 	}
+	cc := sc.cmdCtx
 	next, err := wn.NextUndoneItem(cc.Store, flags.tag)
 	if err != nil {
 		return err
@@ -297,8 +298,16 @@ func runNext(cmd *cobra.Command, args []string, flags *nextFlags) error {
 		fmt.Println("No next task.")
 		return nil
 	}
-	if err := wn.WithMetaLock(cc.Root, func(m wn.Meta) (wn.Meta, error) {
-		m.CurrentID = next.ID
+	metaRoot, bareID := cc.Root, next.ID
+	if sc.Multi != nil {
+		root, _, bare, err := sc.Multi.RootFor(next.ID)
+		if err != nil {
+			return err
+		}
+		metaRoot, bareID = root, bare
+	}
+	if err := wn.WithMetaLock(metaRoot, func(m wn.Meta) (wn.Meta, error) {
+		m.CurrentID = bareID
 		return m, nil
 	}); err != nil {
 		return err
