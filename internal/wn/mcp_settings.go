@@ -3,6 +3,7 @@ package wn
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -50,6 +51,10 @@ type wnSettingsSetIn struct {
 func handleWnSettingsSet(_ context.Context, _ *mcp.CallToolRequest, in wnSettingsSetIn) (*mcp.CallToolResult, any, error) {
 	if in.Key == "" {
 		return errResult("key is required"), nil, nil
+	}
+	if in.Key == "mcp" || strings.HasPrefix(in.Key, "mcp.") {
+		// Otherwise an agent could enable mcp.cross_project for itself.
+		return errResult("mcp.* settings can only be changed by the user (wn settings set)"), nil, nil
 	}
 
 	root := resolveSettingsRoot(in.Root)

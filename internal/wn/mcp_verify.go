@@ -45,8 +45,8 @@ func handleWnVerify(ctx context.Context, req *mcp.CallToolRequest, in wnVerifyIn
 			return errResult("--root: not in a git repository"), nil, nil
 		}
 		runDir = gitRoot
-	} else if t.Foreign {
-		// A command for another project must run in that project, not the server's cwd.
+	} else if cwdRoot, cwdErr := FindRoot(); t.Foreign || cwdErr != nil || !SameRoot(cwdRoot, root) {
+		// A command for a project other than the one containing the server's cwd runs in that project.
 		runDir = root
 	}
 	effectiveDir := runDir

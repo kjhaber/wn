@@ -157,6 +157,7 @@ func handleWnNext(ctx context.Context, req *mcp.CallToolRequest, in wnNextIn) (*
 	var root string // where current is set
 	var display func(string) string
 	var next *Item
+	var nextBare string
 	if in.Global {
 		reg, err := LoadRegistry()
 		if err != nil {
@@ -174,7 +175,7 @@ func handleWnNext(ctx context.Context, req *mcp.CallToolRequest, in wnNextIn) (*
 			return nil, nil, err
 		}
 		if next != nil {
-			ownerRoot, _, _, err := ms.RootFor(next.ID)
+			ownerRoot, _, bare, err := ms.RootFor(next.ID)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -185,7 +186,7 @@ func handleWnNext(ctx context.Context, req *mcp.CallToolRequest, in wnNextIn) (*
 			if (own == "" || !SameRoot(ownerRoot, own)) && !mcpCrossProjectEnabled() {
 				return errResult(fmt.Sprintf("next item is %s; %s", next.ID, mcpCrossProjectGate)), nil, nil
 			}
-			root = ownerRoot
+			root, nextBare = ownerRoot, bare
 		}
 		store, display = ms, func(id string) string { return id }
 	} else {
@@ -201,6 +202,9 @@ func handleWnNext(ctx context.Context, req *mcp.CallToolRequest, in wnNextIn) (*
 			return nil, nil, err
 		}
 		store, root, display = t.Store, t.Root, t.Display
+		if next != nil {
+			nextBare = next.ID
+		}
 	}
 	if next == nil {
 		// Empty: return JSON so agents can distinguish "no task" from "task with empty description".
@@ -208,12 +212,8 @@ func handleWnNext(ctx context.Context, req *mcp.CallToolRequest, in wnNextIn) (*
 		raw, _ := json.Marshal(emptyOut)
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}}, nil, nil
 	}
-	_, bareID, _ := SplitQualifiedID(next.ID)
-	if !in.Global {
-		bareID = next.ID
-	}
 	if err := WithMetaLock(root, func(m Meta) (Meta, error) {
-		m.CurrentID = bareID
+		m.CurrentID = nextBare
 		return m, nil
 	}); err != nil {
 		return nil, nil, err

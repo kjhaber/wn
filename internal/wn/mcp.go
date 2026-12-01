@@ -1,8 +1,6 @@
 package wn
 
 import (
-	"context"
-	"fmt"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -127,7 +125,7 @@ func NewMCPServer() *mcp.Server {
 	}, handleWnRoot)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "wn_verify",
-		Description: "Run the project's configured verify command (settings.verify, e.g. 'make all'). Returns JSON with stdout, stderr, and exit_code. Sets IsError when exit_code is non-zero. By default runs in the MCP server's cwd (equivalent to 'wn verify'). Set at_root=true to run in the main git worktree root instead (equivalent to 'wn verify --root'), which is useful when the server was started from a linked git worktree or subdirectory. Changing an item in another project (project param or <project>:<id>) requires the user setting mcp.cross_project.",
+		Description: "Run the project's configured verify command (settings.verify, e.g. 'make all'). Returns JSON with stdout, stderr, and exit_code. Sets IsError when exit_code is non-zero. By default runs in the MCP server's cwd (equivalent to 'wn verify'). Set at_root=true to run in the main git worktree root instead (equivalent to 'wn verify --root'), which is useful when the server was started from a linked git worktree or subdirectory. Running verify in another project (project param) requires the user setting mcp.cross_project. Runs in the target project's root when it differs from the server's cwd project.",
 	}, handleWnVerify)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "wn_settings_get",
@@ -135,38 +133,10 @@ func NewMCPServer() *mcp.Server {
 	}, handleWnSettingsGet)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "wn_settings_set",
-		Description: "Write a value to the settings file for the specified scope (user, user-local, project, project-local). Key uses dot notation; intermediate objects are created as needed. The value is stored as its JSON type if it is valid JSON (e.g. true, 42), otherwise as a string. Sets IsError for invalid scope or write failure. Changing an item in another project (project param or <project>:<id>) requires the user setting mcp.cross_project.",
+		Description: "Write a value to the settings file for the specified scope (user, user-local, project, project-local). Key uses dot notation; intermediate objects are created as needed. The value is stored as its JSON type if it is valid JSON (e.g. true, 42), otherwise as a string. Sets IsError for invalid scope or write failure. Changing another project's settings (project param) requires the user setting mcp.cross_project; mcp.* keys cannot be set over MCP.",
 	}, handleWnSettingsSet)
 
 	return server
-}
-
-// getStoreWithRoot returns the store and root for the given project. When mcpFixedRoot is set (spawn-time guardrail), it is used and projectRoot from the request is ignored. Otherwise, if projectRoot is non-empty it is used (via FindRootFromDir); else FindRoot() (process cwd).
-func getStoreWithRoot(ctx context.Context, projectRoot string) (Store, string, error) {
-	var root string
-	var err error
-	if mcpFixedRoot != "" {
-		root, err = FindRootFromDir(mcpFixedRoot)
-	} else if projectRoot != "" {
-		root, err = FindRootFromDir(projectRoot)
-	} else {
-		root, err = FindRoot()
-	}
-	if err != nil {
-		// Include what we tried so MCP callers can debug config (e.g. ${workspaceFolder})
-		msg := err.Error()
-		if mcpFixedRoot != "" {
-			msg = fmt.Sprintf("%s (mcp fixed root was %q)", msg, mcpFixedRoot)
-		} else if projectRoot != "" {
-			msg = fmt.Sprintf("%s (request root was %q)", msg, projectRoot)
-		}
-		return nil, "", fmt.Errorf("%s", msg)
-	}
-	store, err := NewFileStore(root)
-	if err != nil {
-		return nil, "", err
-	}
-	return store, root, nil
 }
 
 // errResult builds an IsError MCP tool result with the given message.
@@ -175,38 +145,4 @@ func errResult(msg string) *mcp.CallToolResult {
 		Content: []mcp.Content{&mcp.TextContent{Text: msg}},
 		IsError: true,
 	}
-}
-
-// withStore resolves the store (and root) for the given project root and calls fn.
-// Returns an internal error if the store cannot be opened; otherwise returns fn's result.
-func withStore(ctx context.Context, root string, fn func(Store, string) (*mcp.CallToolResult, error)) (*mcp.CallToolResult, any, error) {
-	store, r, err := getStoreWithRoot(ctx, root)
-	if err != nil {
-		return nil, nil, err
-	}
-	result, err := fn(store, r)
-	return result, nil, err
-}
-
-// withItem resolves store+item for the given root+requestID and calls fn.
-// Returns an error result if the ID cannot be resolved or the item is not found.
-func withItem(ctx context.Context, root, requestID string, fn func(Store, *Item) (*mcp.CallToolResult, error)) (*mcp.CallToolResult, any, error) {
-	store, r, err := getStoreWithRoot(ctx, root)
-	if err != nil {
-		return nil, nil, err
-	}
-	meta, err := ReadMeta(r)
-	if err != nil {
-		return nil, nil, err
-	}
-	id, err := ResolveItemID(meta.CurrentID, requestID)
-	if err != nil {
-		return errResult("no id provided and no current task"), nil, nil
-	}
-	item, err := store.Get(id)
-	if err != nil {
-		return errResult(err.Error()), nil, nil
-	}
-	result, err := fn(store, item)
-	return result, nil, err
 }

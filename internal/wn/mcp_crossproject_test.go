@@ -420,3 +420,67 @@ func TestMCPVerifyForeignGated(t *testing.T) {
 		t.Fatalf("res = %q", mcpResultText(res))
 	}
 }
+
+func TestMCPSettingsSetRefusesMCPKeys(t *testing.T) {
+	ctx, s, _, _, cleanup := setupMCPMulti(t)
+	defer cleanup()
+	userPath, err := userSettingsPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(userPath)
+	want := "mcp.* settings can only be changed by the user (wn settings set)"
+	for _, a := range []map[string]any{
+		{"key": "mcp.cross_project", "value": "true", "scope": "user"},
+		{"key": "mcp.cross_project", "value": "true", "scope": "project"},
+		{"key": "mcp", "value": `{"cross_project":true}`, "scope": "user"},
+	} {
+		res := callMCP(t, ctx, s, "wn_settings_set", a)
+		if !res.IsError || mcpResultText(res) != want {
+			t.Errorf("%v: res = %q", a, mcpResultText(res))
+		}
+	}
+	after, _ := os.ReadFile(userPath)
+	if string(before) != string(after) {
+		t.Errorf("user settings changed: %q -> %q", before, after)
+	}
+	if mcpCrossProjectEnabled() {
+		t.Errorf("cross_project got enabled")
+	}
+}
+
+func TestMCPVerifyRootParamRunsInThatRoot(t *testing.T) {
+	ctx, s, _, bDir, cleanup := setupMCPMulti(t)
+	defer cleanup()
+	if err := SettingsSetValue(ProjectSettingsPath(bDir), "verify", "pwd > marker.txt"); err != nil {
+		t.Fatal(err)
+	}
+	res := callMCP(t, ctx, s, "wn_verify", map[string]any{"root": bDir})
+	if res.IsError {
+		t.Fatalf("res = %q", mcpResultText(res))
+	}
+	if _, err := os.Stat(filepath.Join(bDir, "marker.txt")); err != nil {
+		t.Errorf("marker not written in bDir: %v", err)
+	}
+}
+
+func TestMCPWriteToolsNoOwnRootNoGateError(t *testing.T) {
+	ctx, s, _, _, cleanup := setupMCPMulti(t)
+	defer cleanup()
+	if err := os.Chdir(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"wn_next", map[string]any{}},
+		{"wn_merge", map[string]any{"branch": "x", "message": "m"}},
+		{"wn_verify", map[string]any{}},
+	} {
+		res := callMCP(t, ctx, s, c.tool, c.args)
+		if !res.IsError || !strings.Contains(mcpResultText(res), ErrNoProjectInScope.Error()) {
+			t.Errorf("%s: res = %q", c.tool, mcpResultText(res))
+		}
+	}
+}
