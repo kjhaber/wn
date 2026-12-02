@@ -27,7 +27,7 @@ func SettingsGetValue(s Settings, key string) (string, error) {
 
 	val, err := navigateGet(m, strings.Split(key, "."))
 	if err != nil {
-		return "", fmt.Errorf("key %q not found: %w", key, err)
+		return "", fmt.Errorf("key %q not found", key)
 	}
 
 	// Return raw string for string values; JSON encoding for everything else.

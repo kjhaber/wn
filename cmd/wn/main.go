@@ -21,10 +21,11 @@ func newRootCmd() *cobra.Command {
 	rf := &rootFlags{}
 	scopeOpts = wn.TargetOptions{}
 	root := &cobra.Command{
-		Use:   "wn",
-		Short: "What's Next — local task/work item tracker",
-		Long:  `wn is a CLI for tracking work items. Use wn init to create a tracker in the current directory.`,
-		Args:  cobra.MaximumNArgs(1),
+		Use:           "wn",
+		SilenceErrors: true,
+		Short:         "What's Next — local task/work item tracker",
+		Long:          `wn is a CLI for tracking work items. Use wn init to create a tracker in the current directory.`,
+		Args:          cobra.MaximumNArgs(1),
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			if rf.project != "" && rf.global {
 				return errors.New("--project and --global cannot be used together")
@@ -62,7 +63,13 @@ func newRootCmd() *cobra.Command {
 
 func main() {
 	if err := newRootCmd().Execute(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(os.Stderr, formatCLIError(err))
 		os.Exit(1)
 	}
+}
+
+// formatCLIError renders a command error for stderr. Cobra's own error printing is
+// silenced on the root command so each error is printed exactly once, here.
+func formatCLIError(err error) string {
+	return "Error: " + err.Error()
 }

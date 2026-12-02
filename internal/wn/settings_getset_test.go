@@ -196,3 +196,17 @@ func TestSettingsSetValue_emptyKey(t *testing.T) {
 		t.Error("expected error for empty key")
 	}
 }
+
+func TestSettingsGetValue_missingKeyMessage(t *testing.T) {
+	cases := map[string]string{
+		"default_project":  `key "default_project" not found`,
+		"runners.nope.cmd": `key "runners.nope.cmd" not found`,
+		"sort.child":       `key "sort.child" not found`,
+	}
+	for key, want := range cases {
+		_, err := SettingsGetValue(Settings{Sort: "updated:desc"}, key)
+		if err == nil || err.Error() != want {
+			t.Errorf("SettingsGetValue(%q) err = %v, want %q", key, err, want)
+		}
+	}
+}
