@@ -447,15 +447,30 @@ func tuiGroupLabel(g int) string {
 	}
 }
 
-// tuiBuildRows builds the flat display-row list (group headers + item rows) from filtered items.
-func tuiBuildRows(items []*wn.Item, groupMode string, collapsedGroups map[string]bool, blockedSet map[string]bool, now time.Time, defaultProject string) []tuiListRow {
-	if len(items) == 0 {
-		return nil
-	}
+// tuiProjectGroupPrefix prefixes project-group keys (groupKey and collapsed state).
+const tuiProjectGroupPrefix = "project:"
 
+// tuiProjectGroupLabel is a project group's header label, marking the default project.
+func tuiProjectGroupLabel(p, defaultProject string) string {
+	if defaultProject != "" && p == defaultProject {
+		return p + " (default)"
+	}
+	return p
+}
+
+// tuiBuildRows builds the flat display-row list (group headers + item rows) from filtered items.
+// In project mode, projectGroups (in display order) each get a header even when no
+// item belongs to them.
+func tuiBuildRows(items []*wn.Item, groupMode string, collapsedGroups map[string]bool, blockedSet map[string]bool, now time.Time, defaultProject string, projectGroups []string) []tuiListRow {
 	mode := groupMode
 	if mode == "" {
 		mode = tuiGroupModeStatus
+	}
+	if mode != tuiGroupModeProject {
+		projectGroups = nil
+	}
+	if len(items) == 0 && len(projectGroups) == 0 {
+		return nil
 	}
 
 	if mode == tuiGroupModeNone {
@@ -473,6 +488,10 @@ func tuiBuildRows(items []*wn.Item, groupMode string, collapsedGroups map[string
 	}
 	var sections []section
 	sectionIdx := map[string]int{}
+	for _, p := range projectGroups {
+		sectionIdx[tuiProjectGroupPrefix+p] = len(sections)
+		sections = append(sections, section{key: tuiProjectGroupPrefix + p, label: tuiProjectGroupLabel(p, defaultProject)})
+	}
 
 	for i, it := range items {
 		var key, label string
@@ -483,11 +502,8 @@ func tuiBuildRows(items []*wn.Item, groupMode string, collapsedGroups map[string
 			label = tuiGroupLabel(g)
 		case tuiGroupModeProject:
 			p := wn.ItemProject(it)
-			key = "project:" + p
-			label = p
-			if defaultProject != "" && p == defaultProject {
-				label += " (default)"
-			}
+			key = tuiProjectGroupPrefix + p
+			label = tuiProjectGroupLabel(p, defaultProject)
 		default: // tuiGroupModeTags
 			if len(it.Tags) == 0 {
 				key = ""
@@ -525,7 +541,11 @@ func tuiBuildRows(items []*wn.Item, groupMode string, collapsedGroups map[string
 
 func (m *tuiModel) buildRows() {
 	now := time.Now().UTC()
-	m.rows = tuiBuildRows(m.items, m.groupMode, m.collapsedGroups, m.blockedSet, now, m.defaultProject)
+	var groups []string
+	if m.global {
+		groups = m.addProjects()
+	}
+	m.rows = tuiBuildRows(m.items, m.groupMode, m.collapsedGroups, m.blockedSet, now, m.defaultProject, groups)
 }
 
 // clampCursor ensures m.cursor is within m.rows bounds and adjusts m.listOffset for scrolling.
@@ -652,7 +672,7 @@ func (m *tuiModel) refreshViewport() {
 	}
 	it := m.selected()
 	if it == nil {
-		m.vp.SetContent("(no items)")
+		m.vp.SetContent(m.headerDetail())
 		return
 	}
 	m.vp.SetContent(tuiItemDetail(it, m.blockedSet[it.ID], m.store, m.vp.Width))
@@ -727,4 +747,17 @@ func runTUI(cmd *cobra.Command, args []string, flags *tuiFlags) error {
 		}
 	}
 	return err
+}
+
+// headerDetail is the detail-pane text when no item is selected: on a project-group
+// header in global scope it says what 'a' will do there.
+func (m tuiModel) headerDetail() string {
+	switch p := m.addTarget(); {
+	case !m.global || p == "":
+		return "(no items)"
+	case p == tuiBootstrapChoice:
+		return "press a to create the inbox project and add an item"
+	default:
+		return "press a to add an item to " + p
+	}
 }

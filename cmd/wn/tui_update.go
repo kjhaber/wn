@@ -223,6 +223,15 @@ func (m tuiModel) handleKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
 
 	case "a":
 		if m.global {
+			if p := m.addTarget(); p != "" {
+				return m.addToProject(p)
+			}
+			return m.openChooser()
+		}
+		return m.openEditor(tuiEditorAdd, "")
+
+	case "A":
+		if m.global {
 			return m.openChooser()
 		}
 		return m.openEditor(tuiEditorAdd, "")
@@ -591,11 +600,7 @@ func (m *tuiModel) clearCurrent(project, bare string) {
 
 // openChooser opens the add-project chooser in global scope.
 func (m tuiModel) openChooser() (tuiModel, tea.Cmd) {
-	projects := append([]string(nil), m.multi.Projects()...)
-	sort.Slice(projects, func(i, j int) bool { return wn.ProjectLess(m.defaultProject)(projects[i], projects[j]) })
-	if m.defaultProject == "" && !slices.Contains(projects, "inbox") {
-		projects = append([]string{tuiBootstrapChoice}, projects...)
-	}
+	projects := m.addProjects()
 	if len(projects) == 0 {
 		m.msg = "no registered projects; use 'wn project add'"
 		return m, nil
@@ -701,15 +706,7 @@ func (m tuiModel) handleChooseKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
 		if m.chooseAction == tuiChooseMove {
 			return m.doMove(choice)
 		}
-		if choice == tuiBootstrapChoice {
-			// Bootstrap before opening the editor so a failure cannot lose typed text.
-			var err error
-			if choice, err = m.bootstrapInbox(); err != nil {
-				m.err = err
-				return m, nil
-			}
-		}
-		return m.openEditorFor(tuiEditorAdd, "", choice)
+		return m.addToProject(choice)
 	}
 	return m, nil
 }
@@ -837,4 +834,54 @@ func (m tuiModel) addInProject(project, content string) (tuiModel, tea.Cmd) {
 	m.lastAddProject = project
 	m.msg = "added: " + wn.QualifyID(project, id)
 	return m, m.cmdLoad()
+}
+
+// addProjects lists the projects a global-scope add can target, in display order:
+// the default project first, then by name. While no default project is set and no
+// project is named inbox, tuiBootstrapChoice leads the list.
+func (m tuiModel) addProjects() []string {
+	if m.multi == nil {
+		return nil
+	}
+	projects := append([]string(nil), m.multi.Projects()...)
+	sort.Slice(projects, func(i, j int) bool { return wn.ProjectLess(m.defaultProject)(projects[i], projects[j]) })
+	if m.defaultProject == "" && !slices.Contains(projects, "inbox") {
+		projects = append([]string{tuiBootstrapChoice}, projects...)
+	}
+	return projects
+}
+
+// addTarget returns the project the selected row implies for a new item: the
+// selected item's project, or the project of a selected project-group header.
+// It returns "" when the selection implies no project (a status or tag header,
+// or an empty list).
+func (m tuiModel) addTarget() string {
+	if m.cursor < 0 || m.cursor >= len(m.rows) {
+		return ""
+	}
+	row := m.rows[m.cursor]
+	if row.itemIdx >= 0 {
+		return wn.ItemProject(m.items[row.itemIdx])
+	}
+	if m.groupMode != tuiGroupModeProject || row.header == "" {
+		return ""
+	}
+	if p, ok := strings.CutPrefix(row.groupKey, tuiProjectGroupPrefix); ok {
+		return p
+	}
+	return ""
+}
+
+// addToProject opens the editor for a new item in the named project. For
+// tuiBootstrapChoice it creates the inbox first, so a failure cannot lose typed text.
+func (m tuiModel) addToProject(project string) (tuiModel, tea.Cmd) {
+	if project == tuiBootstrapChoice {
+		name, err := m.bootstrapInbox()
+		if err != nil {
+			m.err = err
+			return m, nil
+		}
+		project = name
+	}
+	return m.openEditorFor(tuiEditorAdd, "", project)
 }
