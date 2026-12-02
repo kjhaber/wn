@@ -177,6 +177,8 @@ wn completion zsh > "${fpath[1]}/_wn" && compinit
 wn completion bash > /etc/bash_completion.d/wn  # or ~/.local/share/bash-completion/completions/wn
 ```
 
+Completion covers subcommands and flags, plus registered project names (for `-p`/`--project` and the destination of `wn move`) and item ids. Ids complete as bare ids inside a project (or with `-p NAME`) and as `project:id` outside a project or with `-g`; typing `proj:` completes that project's undone ids. Candidates show the first line of the description.
+
 ## MCP server
 
 To use wn from Cursor (or another MCP client), add an MCP server that runs `wn mcp`. The process runs only while the client is connected—no long-lived daemon.
