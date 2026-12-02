@@ -19,7 +19,7 @@ func TestGlobalTUIAddOpensChooser(t *testing.T) {
 	m, _, _ := setupGlobalTUI(t)
 	m.defaultProject = "a" // a set default suppresses the inbox bootstrap choice
 	m = loadGlobal(t, m)
-	m = mustKey(m, "a")
+	m = mustKey(m, "A")
 	if !m.choosing {
 		t.Fatal("expected choosing")
 	}
@@ -40,7 +40,7 @@ func TestGlobalTUIAddChooserDefaultsToHome(t *testing.T) {
 	m.homeRoot = bDir
 	m.defaultProject = "zzz" // unavailable default: falls back to the home project
 	m = loadGlobal(t, m)
-	m = mustKey(m, "a")
+	m = mustKey(m, "A")
 	if !m.choosing || tuiComputeFooterLayout(m).chosen != "b" {
 		t.Errorf("chosen = %q", tuiComputeFooterLayout(m).chosen)
 	}
@@ -50,7 +50,7 @@ func TestGlobalTUIChooserCycles(t *testing.T) {
 	m, _, _ := setupGlobalTUI(t)
 	m.defaultProject = "a"
 	m = loadGlobal(t, m)
-	m = mustKey(m, "a")
+	m = mustKey(m, "A")
 	m = mustKey2(m, "right")
 	if got := tuiComputeFooterLayout(m).chosen; got != "b" {
 		t.Fatalf("after right = %q", got)
@@ -89,9 +89,18 @@ func mustKey2(m tuiModel, k string) tuiModel {
 
 func addToB(t *testing.T, m tuiModel, bDir string) (tuiModel, string) {
 	t.Helper()
-	m = mustKey(m, "a")
-	for tuiComputeFooterLayout(m).chosen != "b" {
+	m = mustKey(m, "A")
+	if !m.choosing {
+		t.Fatal("A did not open the chooser")
+	}
+	for range len(m.chooseChoices) {
+		if tuiComputeFooterLayout(m).chosen == "b" {
+			break
+		}
 		m = mustKey2(m, "right")
+	}
+	if got := tuiComputeFooterLayout(m).chosen; got != "b" {
+		t.Fatalf("chooser never reached b; at %q", got)
 	}
 	t.Setenv("EDITOR", "true")
 	mm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
@@ -141,7 +150,7 @@ func TestGlobalTUIAddDefaultsToLastProject(t *testing.T) {
 	m, _, bDir := setupGlobalTUI(t)
 	m = loadGlobal(t, m)
 	m, _ = addToB(t, m, bDir)
-	m = mustKey(m, "a")
+	m = mustKey(m, "A")
 	if got := tuiComputeFooterLayout(m).chosen; got != "b" {
 		t.Errorf("chosen = %q", got)
 	}
@@ -151,7 +160,7 @@ func TestGlobalTUIAddNoProjects(t *testing.T) {
 	m, _, _ := setupGlobalTUI(t)
 	m.defaultProject = "a"
 	m.multi, _ = wn.NewMultiStore(&wn.Registry{}, nil)
-	m = mustKey(m, "a")
+	m = mustKey(m, "A")
 	if m.choosing || m.msg != "no registered projects; use 'wn project add'" {
 		t.Errorf("choosing=%v msg=%q", m.choosing, m.msg)
 	}

@@ -49,10 +49,10 @@ func TestGlobalTUIDefaultsToProjectGrouping(t *testing.T) {
 			keys = append(keys, r.groupKey)
 		}
 	}
-	if strings.Join(headers, "|") != "▼ a (1)|▼ b (2)" {
+	if strings.Join(headers, "|") != "▼ inbox (new) (0)|▼ a (1)|▼ b (2)" {
 		t.Errorf("headers = %v", headers)
 	}
-	if strings.Join(keys, "|") != "project:a|project:b" {
+	if strings.Join(keys, "|") != "project:inbox (new)|project:a|project:b" {
 		t.Errorf("keys = %v", keys)
 	}
 }
@@ -509,7 +509,7 @@ func TestGlobalTUIAddPreselectsDefault(t *testing.T) {
 	m, _, _ := setupGlobalTUI(t)
 	m.defaultProject = "b"
 	m = loadGlobal(t, m)
-	m = mustKey(m, "a")
+	m = mustKey(m, "A")
 	if len(m.chooseChoices) == 0 || m.chooseChoices[0] != "b" {
 		t.Fatalf("choices = %v", m.chooseChoices)
 	}
@@ -521,7 +521,7 @@ func TestGlobalTUIAddPreselectsDefault(t *testing.T) {
 func TestGlobalTUIAddOffersInboxBootstrap(t *testing.T) {
 	m, _, _ := setupGlobalTUI(t)
 	m = loadGlobal(t, m)
-	m = mustKey(m, "a")
+	m = mustKey(m, "A")
 	if len(m.chooseChoices) == 0 || m.chooseChoices[0] != tuiBootstrapChoice || tuiBootstrapChoice != "inbox (new)" {
 		t.Fatalf("choices = %v", m.chooseChoices)
 	}
@@ -557,7 +557,7 @@ func TestGlobalTUIAddOffersInboxBootstrap(t *testing.T) {
 	if !strings.HasPrefix(m.msg, "added: inbox:") {
 		t.Errorf("msg = %q", m.msg)
 	}
-	m = mustKey(m, "a")
+	m = mustKey(m, "A")
 	for _, c := range m.chooseChoices {
 		if c == tuiBootstrapChoice {
 			t.Errorf("bootstrap still offered: %v", m.chooseChoices)
@@ -687,7 +687,7 @@ func TestProjectTUIMoveLeavesList(t *testing.T) {
 func TestTUIBootstrapChoiceFailureSkipsEditor(t *testing.T) {
 	m, _, _ := setupGlobalTUI(t)
 	m = loadGlobal(t, m)
-	m = mustKey(m, "a")
+	m = mustKey(m, "A")
 	if m.chooseChoices[0] != tuiBootstrapChoice {
 		t.Fatalf("choices = %v", m.chooseChoices)
 	}
@@ -714,7 +714,7 @@ func TestTUIBootstrapChoiceFailureSkipsEditor(t *testing.T) {
 func TestTUIBootstrapChoiceCreatesInboxBeforeEditor(t *testing.T) {
 	m, _, _ := setupGlobalTUI(t)
 	m = loadGlobal(t, m)
-	m = mustKey(m, "a")
+	m = mustKey(m, "A")
 	t.Setenv("EDITOR", "true")
 	mm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = mm.(tuiModel)
