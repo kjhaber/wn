@@ -27,6 +27,11 @@ type tuiLoadedMsg struct {
 	items   []*wn.Item
 	skipped []string // unavailable projects at load time (global scope)
 	gen     int      // scope generation the load was started in
+
+	// Current-item ids re-read from disk during the load (nil/false when not read).
+	currentIDs  map[string]string // global scope
+	currentID   string            // project scope
+	currentRead bool              // project scope: currentID is valid
 }
 type tuiEditorMsg struct {
 	action  tuiEditorAction
@@ -74,6 +79,12 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			selectedID = it.ID
 		}
 		m.allItems = msg.items
+		if msg.currentIDs != nil {
+			m.currentIDs = msg.currentIDs
+		}
+		if msg.currentRead {
+			m.currentID = msg.currentID
+		}
 		if len(msg.skipped) > 0 {
 			text := "skipped project " + strings.Join(msg.skipped, ", ") + ": missing"
 			if text != m.lastSkippedMsg || m.msg == "" {

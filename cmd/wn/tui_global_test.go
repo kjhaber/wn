@@ -789,3 +789,68 @@ func mustRegRoot(t *testing.T, name string) string {
 	}
 	return r
 }
+
+func setCurrentOnDisk(t *testing.T, root, id string) {
+	t.Helper()
+	meta, _ := wn.ReadMeta(root)
+	meta.CurrentID = id
+	if err := wn.WriteMeta(root, meta); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func deliverLoad(t *testing.T, m tuiModel) tuiModel {
+	t.Helper()
+	mm, _ := m.Update(m.cmdLoad()())
+	return mm.(tuiModel)
+}
+
+func TestGlobalTUIStarsRefreshOnLoad(t *testing.T) {
+	m, _, bDir := setupGlobalTUI(t)
+	m = loadGlobal(t, m)
+	setCurrentOnDisk(t, bDir, "def456")
+	m = deliverLoad(t, m)
+	var found bool
+	for _, it := range m.allItems {
+		if it.ID == "b:def456" {
+			found = true
+			if !m.isCurrent(it) {
+				t.Errorf("b:def456 not current after load: %v", m.currentIDs)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("b:def456 not loaded")
+	}
+}
+
+func TestProjectTUICurrentRefreshOnLoad(t *testing.T) {
+	_, bDir := setupTwoProjects(t)
+	m := projectTUIFor(t, bDir, "b")
+	setCurrentOnDisk(t, bDir, "def456")
+	m = deliverLoad(t, m)
+	if m.currentID != "def456" {
+		t.Errorf("currentID = %q", m.currentID)
+	}
+}
+
+func TestStaleLoadDoesNotTouchCurrent(t *testing.T) {
+	m, _, bDir := setupGlobalTUI(t)
+	setCurrentOnDisk(t, bDir, "def456")
+	stale := m.cmdLoad()()
+	m.scopeGen++
+	mm, _ := m.Update(stale)
+	m = mm.(tuiModel)
+	if m.currentIDs["b"] != "abc123" {
+		t.Errorf("global currentIDs touched: %v", m.currentIDs)
+	}
+	p := projectTUIFor(t, bDir, "b")
+	p.currentID = "abc123"
+	setCurrentOnDisk(t, bDir, "def456")
+	stale = p.cmdLoad()()
+	p.scopeGen++
+	mm, _ = p.Update(stale)
+	if got := mm.(tuiModel).currentID; got != "abc123" {
+		t.Errorf("project currentID touched: %q", got)
+	}
+}

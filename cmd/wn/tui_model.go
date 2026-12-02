@@ -310,7 +310,16 @@ func (m tuiModel) cmdLoad() tea.Cmd {
 			skipped = m.multi.Skipped()
 		}
 		spec := wn.SortSpecFromSettings(m.settings)
-		return tuiLoadedMsg{items: wn.ApplySort(items, spec), skipped: skipped, gen: gen}
+		msg := tuiLoadedMsg{items: wn.ApplySort(items, spec), skipped: skipped, gen: gen}
+		switch {
+		case m.global && m.multi != nil:
+			msg.currentIDs = readCurrentIDs(m.multi)
+		case !m.global && m.root != "":
+			if meta, err := wn.ReadMeta(m.root); err == nil {
+				msg.currentID, msg.currentRead = meta.CurrentID, true
+			}
+		}
+		return msg
 	}
 }
 
