@@ -303,14 +303,23 @@ func (m tuiModel) cmdLoad() tea.Cmd {
 	return func() tea.Msg {
 		items, err := m.store.List()
 		if err != nil {
-			return tuiErrMsg{err}
+			return tuiErrMsg{err: err, gen: gen}
 		}
 		var skipped []string
 		if m.multi != nil {
 			skipped = m.multi.Skipped()
 		}
 		spec := wn.SortSpecFromSettings(m.settings)
-		return tuiLoadedMsg{items: wn.ApplySort(items, spec), skipped: skipped, gen: gen}
+		msg := tuiLoadedMsg{items: wn.ApplySort(items, spec), skipped: skipped, gen: gen}
+		switch {
+		case m.global && m.multi != nil:
+			msg.currentIDs = readCurrentIDs(m.multi)
+		case !m.global && m.root != "":
+			if meta, err := wn.ReadMeta(m.root); err == nil {
+				msg.currentID, msg.currentRead = meta.CurrentID, true
+			}
+		}
+		return msg
 	}
 }
 
@@ -718,13 +727,4 @@ func runTUI(cmd *cobra.Command, args []string, flags *tuiFlags) error {
 		}
 	}
 	return err
-}
-
-// tuiRoot resolves the project root for the TUI, honouring -p/-g.
-func tuiRoot() (string, error) {
-	t, err := wn.ResolveTarget(scopeOpts, "")
-	if err != nil {
-		return "", err
-	}
-	return t.Root, nil
 }

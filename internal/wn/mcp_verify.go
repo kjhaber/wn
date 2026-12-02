@@ -16,13 +16,19 @@ const defaultVerifyTimeout = 10 * time.Minute
 type wnVerifyIn struct {
 	AtRoot  bool   `json:"at_root,omitempty" jsonschema:"If true, run verify in the main git worktree root instead of the process cwd"`
 	Timeout string `json:"timeout,omitempty" jsonschema:"Maximum time to wait for the verify command (e.g. 30s, 5m); default is 10m"`
+	mcpScope
 }
 
 func handleWnVerify(ctx context.Context, req *mcp.CallToolRequest, in wnVerifyIn) (*mcp.CallToolResult, any, error) {
-	_, root, err := getStoreWithRoot(ctx, "")
+	// Verify runs a shell command in the target project, so it counts as a write.
+	t, res, err := resolveMCPTarget(in.mcpScope, "", true)
 	if err != nil {
 		return nil, nil, err
 	}
+	if res != nil {
+		return res, nil, nil
+	}
+	root := t.Root
 
 	settings, err := ReadSettingsInRoot(root)
 	if err != nil {
@@ -39,6 +45,9 @@ func handleWnVerify(ctx context.Context, req *mcp.CallToolRequest, in wnVerifyIn
 			return errResult("--root: not in a git repository"), nil, nil
 		}
 		runDir = gitRoot
+	} else if cwdRoot, cwdErr := FindRoot(); t.Foreign || cwdErr != nil || !SameRoot(cwdRoot, root) {
+		// A command for a project other than the one containing the server's cwd runs in that project.
+		runDir = root
 	}
 	effectiveDir := runDir
 	if effectiveDir == "" {

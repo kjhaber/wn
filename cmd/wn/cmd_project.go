@@ -116,11 +116,12 @@ func newProjectListCmd() *cobra.Command {
 				return err
 			}
 			list := reg.List()
-			settings, err := wn.ReadSettings()
-			if err != nil {
-				return err
+			def := ""
+			if settings, err := wn.ReadSettings(); err != nil {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "wn: could not read settings: %v\n", err)
+			} else {
+				def = settings.DefaultProject
 			}
-			def := settings.DefaultProject
 			out := cmd.OutOrStdout()
 			if asJSON {
 				rows := make([]projectRow, 0, len(list))

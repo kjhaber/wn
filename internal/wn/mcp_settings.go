@@ -3,13 +3,14 @@ package wn
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type wnSettingsGetIn struct {
-	Key  string `json:"key" jsonschema:"Dot-notation settings key to read (e.g. sort, runners.tmux-claude.cmd)"`
-	Root string `json:"root,omitempty" jsonschema:"Optional project root path (directory containing .wn); if omitted, uses process cwd"`
+	Key string `json:"key" jsonschema:"Dot-notation settings key to read (e.g. sort, runners.tmux-claude.cmd)"`
+	mcpScope
 }
 
 func handleWnSettingsGet(_ context.Context, _ *mcp.CallToolRequest, in wnSettingsGetIn) (*mcp.CallToolResult, any, error) {
@@ -18,6 +19,16 @@ func handleWnSettingsGet(_ context.Context, _ *mcp.CallToolRequest, in wnSetting
 	}
 
 	root := resolveSettingsRoot(in.Root)
+	if in.Project != "" {
+		reg, err := LoadRegistry()
+		if err != nil {
+			return nil, nil, err
+		}
+		root, err = reg.AvailableRoot(in.Project)
+		if err != nil {
+			return errResult(err.Error()), nil, nil
+		}
+	}
 	settings, err := ReadSettingsInRoot(root)
 	if err != nil {
 		return nil, nil, err
@@ -34,15 +45,41 @@ type wnSettingsSetIn struct {
 	Key   string `json:"key" jsonschema:"Dot-notation settings key to write (e.g. sort, runners.tmux-claude.cmd)"`
 	Value string `json:"value" jsonschema:"Value to set. JSON values (true, 42, {\"cmd\":\"...\"}) are stored as their JSON type; plain strings are stored as strings."`
 	Scope string `json:"scope" jsonschema:"Settings scope: user, user-local, project, or project-local"`
-	Root  string `json:"root,omitempty" jsonschema:"Optional project root path (directory containing .wn); if omitted, uses process cwd"`
+	mcpScope
 }
 
 func handleWnSettingsSet(_ context.Context, _ *mcp.CallToolRequest, in wnSettingsSetIn) (*mcp.CallToolResult, any, error) {
 	if in.Key == "" {
 		return errResult("key is required"), nil, nil
 	}
+	first, _, _ := strings.Cut(strings.TrimSpace(in.Key), ".")
+	first = strings.TrimSpace(first)
+	if strings.EqualFold(first, "mcp") {
+		// Otherwise an agent could enable mcp.cross_project for itself.
+		return errResult("mcp.* settings can only be changed by the user (wn settings set)"), nil, nil
+	}
+	if strings.EqualFold(first, "verify") {
+		// Otherwise an agent could set verify to any command and run it via wn_verify.
+		return errResult("verify can only be changed by the user (wn settings set)"), nil, nil
+	}
 
 	root := resolveSettingsRoot(in.Root)
+	if in.Project != "" {
+		reg, err := LoadRegistry()
+		if err != nil {
+			return nil, nil, err
+		}
+		projRoot, err := reg.AvailableRoot(in.Project)
+		if err != nil {
+			return errResult(err.Error()), nil, nil
+		}
+		if root == "" || !SameRoot(projRoot, root) {
+			if !mcpCrossProjectEnabled() {
+				return errResult(mcpCrossProjectGate), nil, nil
+			}
+			root = projRoot
+		}
+	}
 
 	path, err := resolveSettingsScopePath(in.Scope, root)
 	if err != nil {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/kjhaber/wn/internal/wn"
@@ -9,20 +10,29 @@ import (
 
 // loadGlobalMeta fills m.currentIDs and m.projectWidth from the multi store.
 func (m *tuiModel) loadGlobalMeta() {
-	m.currentIDs = map[string]string{}
+	m.currentIDs = readCurrentIDs(m.multi)
 	m.projectWidth = 0
 	for _, p := range m.multi.Projects() {
-		if len(p) > m.projectWidth {
-			m.projectWidth = len(p)
+		if n := utf8.RuneCountInString(p); n > m.projectWidth {
+			m.projectWidth = n
 		}
-		st, err := m.multi.StoreFor(p)
+	}
+}
+
+// readCurrentIDs returns each project's current item id from its meta file.
+// It does not touch the model, so it is safe to call from a tea.Cmd goroutine.
+func readCurrentIDs(multi *wn.MultiStore) map[string]string {
+	ids := map[string]string{}
+	for _, p := range multi.Projects() {
+		st, err := multi.StoreFor(p)
 		if err != nil {
 			continue
 		}
 		if meta, err := wn.ReadMeta(st.Root()); err == nil && meta.CurrentID != "" {
-			m.currentIDs[p] = meta.CurrentID
+			ids[p] = meta.CurrentID
 		}
 	}
+	return ids
 }
 
 // reloadItems synchronously loads items from m.store, as cmdLoad does.

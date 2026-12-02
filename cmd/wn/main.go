@@ -56,6 +56,7 @@ func newRootCmd() *cobra.Command {
 		newPromptCmd(), newRespondCmd(), newSummaryCmd(), newMergeCmd(), newRepoRootCmd(), newProjectCmd(), newMoveCmd(),
 	)
 	root.CompletionOptions.DisableDefaultCmd = false
+	registerCompletions(root)
 	return root
 }
 

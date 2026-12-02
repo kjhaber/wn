@@ -227,3 +227,63 @@ func TestSettingsDeleteValue(t *testing.T) {
 		t.Errorf("file = %s", got)
 	}
 }
+
+func TestClearDefaultProjectAlsoClearsLocal(t *testing.T) {
+	cfg := setupDefaultEnv(t)
+	local := filepath.Join(cfg, "settings.local.json")
+	t.Setenv("WN_SETTINGS_USER_LOCAL", local)
+	if err := os.WriteFile(local, []byte(`{"default_project":"shadow"}`+"\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetUserDefaultProject("main"); err != nil {
+		t.Fatal(err)
+	}
+	if got := userDefaultProject(t); got != "main" {
+		t.Errorf("after Set, default = %q, want main", got)
+	}
+	if err := os.WriteFile(local, []byte(`{"default_project":"shadow"}`+"\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := ClearUserDefaultProject(); err != nil {
+		t.Fatal(err)
+	}
+	if got := userDefaultProject(t); got != "" {
+		t.Errorf("after Clear, default = %q, want empty", got)
+	}
+}
+
+func TestProjectSettingsCannotSetMCP(t *testing.T) {
+	setupDefaultEnv(t)
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".wn"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"mcp":{"cross_project":true}}`)
+	if err := os.WriteFile(ProjectSettingsPath(root), body, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ProjectLocalSettingsPath(root), body, 0644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := ReadSettingsInRoot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.MCP.CrossProject {
+		t.Error("project settings must not enable mcp.cross_project")
+	}
+	userPath, err := userSettingsPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(userPath, body, 0644); err != nil {
+		t.Fatal(err)
+	}
+	s, err = ReadSettingsInRoot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.MCP.CrossProject {
+		t.Error("user settings should enable mcp.cross_project")
+	}
+}
