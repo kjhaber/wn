@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -274,7 +275,7 @@ func newSettingsCmd() *cobra.Command {
 		Long: `Interactively pick a settings file to open in $EDITOR. Use a flag to skip the picker:
   --user          edit user settings (WN_SETTINGS_USER or default)
   --user-local    edit user-local settings (WN_SETTINGS_USER_LOCAL)
-  --project       edit project settings (.wn/settings.json)
+  --project-file  edit project settings (.wn/settings.json)
   --project-local edit project-local settings (.wn/settings.local.json)
 
 Missing files are created as {} before opening.`,
@@ -284,7 +285,7 @@ Missing files are created as {} before opening.`,
 	}
 	settingsEditCmd.Flags().BoolVar(&editF.user, "user", false, "Edit user settings")
 	settingsEditCmd.Flags().BoolVar(&editF.userLocal, "user-local", false, "Edit user-local settings (requires WN_SETTINGS_USER_LOCAL)")
-	settingsEditCmd.Flags().BoolVar(&editF.project, "project", false, "Edit project settings (.wn/settings.json)")
+	settingsEditCmd.Flags().BoolVar(&editF.project, "project-file", false, "Edit project settings (.wn/settings.json)")
 	settingsEditCmd.Flags().BoolVar(&editF.projectLocal, "project-local", false, "Edit project-local settings (.wn/settings.local.json)")
 
 	settingsCmd.AddCommand(settingsShowCmd, settingsGetCmd, settingsSetCmd, settingsEditCmd)
@@ -292,7 +293,10 @@ Missing files are created as {} before opening.`,
 }
 
 func runSettingsShow(cmd *cobra.Command, _ []string) error {
-	root := settingsRoot()
+	root, err := settingsRoot()
+	if err != nil {
+		return err
+	}
 	settings, err := wn.ReadSettingsInRoot(root)
 	if err != nil {
 		return err
@@ -306,7 +310,10 @@ func runSettingsShow(cmd *cobra.Command, _ []string) error {
 }
 
 func runSettingsGet(cmd *cobra.Command, args []string) error {
-	root := settingsRoot()
+	root, err := settingsRoot()
+	if err != nil {
+		return err
+	}
 	settings, err := wn.ReadSettingsInRoot(root)
 	if err != nil {
 		return err
@@ -320,7 +327,10 @@ func runSettingsGet(cmd *cobra.Command, args []string) error {
 }
 
 func runSettingsSet(_ *cobra.Command, args []string, scope string) error {
-	root := settingsRoot()
+	root, err := settingsRoot()
+	if err != nil {
+		return err
+	}
 
 	candidates, err := settingsEditCandidates(root)
 	if err != nil {
@@ -375,7 +385,10 @@ func openSettingsFile(path string) error {
 }
 
 func runSettingsEdit(_ *cobra.Command, _ []string, f *settingsEditFlags) error {
-	root := settingsRoot()
+	root, err := settingsRoot()
+	if err != nil {
+		return err
+	}
 	candidates, err := settingsEditCandidates(root)
 	if err != nil {
 		return err
@@ -656,10 +669,13 @@ func runImport(cmd *cobra.Command, args []string, flags *importFlags) error {
 
 // settingsRoot resolves the project root for settings commands, honouring
 // -p/-g and falling back to "" (user settings only) when none is in scope.
-func settingsRoot() string {
+func settingsRoot() (string, error) {
 	t, err := wn.ResolveTarget(scopeOpts, "")
 	if err != nil {
-		return ""
+		if errors.Is(err, wn.ErrNoProjectInScope) || errors.Is(err, wn.ErrNoRoot) {
+			return "", nil
+		}
+		return "", err
 	}
-	return t.Root
+	return t.Root, nil
 }

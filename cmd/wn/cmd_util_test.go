@@ -560,13 +560,13 @@ func TestSettingsEdit_projectFlag(t *testing.T) {
 
 	projectSettingsPath := filepath.Join(dir, ".wn", "settings.json")
 	root := newRootCmd()
-	root.SetArgs([]string{"settings", "edit", "--project"})
+	root.SetArgs([]string{"settings", "edit", "--project-file"})
 	if err := root.Execute(); err != nil {
-		t.Fatalf("settings edit --project: %v", err)
+		t.Fatalf("settings edit --project-file: %v", err)
 	}
 
 	if _, err := os.Stat(projectSettingsPath); os.IsNotExist(err) {
-		t.Error("project settings file was not created by settings edit --project")
+		t.Error("project settings file was not created by settings edit --project-file")
 	}
 	data, err := os.ReadFile(projectSettingsPath)
 	if err != nil {
