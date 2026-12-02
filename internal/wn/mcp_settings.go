@@ -52,9 +52,15 @@ func handleWnSettingsSet(_ context.Context, _ *mcp.CallToolRequest, in wnSetting
 	if in.Key == "" {
 		return errResult("key is required"), nil, nil
 	}
-	if first, _, _ := strings.Cut(strings.TrimSpace(in.Key), "."); strings.EqualFold(strings.TrimSpace(first), "mcp") {
+	first, _, _ := strings.Cut(strings.TrimSpace(in.Key), ".")
+	first = strings.TrimSpace(first)
+	if strings.EqualFold(first, "mcp") {
 		// Otherwise an agent could enable mcp.cross_project for itself.
 		return errResult("mcp.* settings can only be changed by the user (wn settings set)"), nil, nil
+	}
+	if strings.EqualFold(first, "verify") {
+		// Otherwise an agent could set verify to any command and run it via wn_verify.
+		return errResult("verify can only be changed by the user (wn settings set)"), nil, nil
 	}
 
 	root := resolveSettingsRoot(in.Root)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -284,7 +285,7 @@ func TestMCPWriteGateNoSideEffects(t *testing.T) {
 		{"wn_note_add", map[string]any{"id": "b:def456", "name": "k", "body": "v"}},
 		{"wn_claim", map[string]any{"id": "b:def456"}},
 		{"wn_depend", map[string]any{"id": "b:def456", "on": "abc123"}},
-		{"wn_settings_set", map[string]any{"project": "b", "key": "verify", "value": "x", "scope": "project"}},
+		{"wn_settings_set", map[string]any{"project": "b", "key": "sort", "value": "x", "scope": "project"}},
 		{"wn_undone", map[string]any{"id": "b:def456"}},
 		{"wn_pick", map[string]any{"id": "b:abc123"}},
 		{"wn_release", map[string]any{"id": "b:def456"}},
@@ -497,7 +498,7 @@ func TestMCPWriteToolsNoOwnRootNoGateError(t *testing.T) {
 		{"wn_verify", map[string]any{}},
 	} {
 		res := callMCP(t, ctx, s, c.tool, c.args)
-		if !res.IsError || !strings.Contains(mcpResultText(res), ErrNoProjectInScope.Error()) {
+		if !res.IsError || !strings.Contains(mcpResultText(res), "no project in scope; pass <project>:<id> or the project parameter") {
 			t.Errorf("%s: res = %q", c.tool, mcpResultText(res))
 		}
 	}
@@ -529,5 +530,66 @@ func TestMCPSettingsSetRefusesMCPKeysCaseInsensitive(t *testing.T) {
 	}
 	if st, _ := ReadSettings(); st.MCP.CrossProject {
 		t.Errorf("cross_project got enabled")
+	}
+}
+
+func TestMCPSettingsSetRefusesVerifyKey(t *testing.T) {
+	ctx, s, aDir, _, cleanup := setupMCPMulti(t)
+	defer cleanup()
+	userPath, err := userSettingsPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	projPath := ProjectSettingsPath(aDir)
+	beforeUser, _ := os.ReadFile(userPath)
+	beforeProj, _ := os.ReadFile(projPath)
+	want := "verify can only be changed by the user (wn settings set)"
+	for _, key := range []string{"verify", "VERIFY", " verify"} {
+		for _, scope := range []string{"user", "project"} {
+			res := callMCP(t, ctx, s, "wn_settings_set", map[string]any{"key": key, "value": "touch x", "scope": scope})
+			if !res.IsError || mcpResultText(res) != want {
+				t.Errorf("%q/%s: res = %q", key, scope, mcpResultText(res))
+			}
+		}
+	}
+	afterUser, _ := os.ReadFile(userPath)
+	afterProj, _ := os.ReadFile(projPath)
+	if string(beforeUser) != string(afterUser) || string(beforeProj) != string(afterProj) {
+		t.Errorf("settings files changed")
+	}
+}
+
+func TestMCPNoteAddBranchForeignUsesTargetRoot(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	ctx, s, _, bDir, cleanup := setupMCPMulti(t)
+	defer cleanup()
+	enableCrossProject(t)
+	for _, args := range [][]string{
+		{"init", "-q", "-b", "foreign-branch"},
+		{"-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"},
+	} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = bDir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	res := callMCP(t, ctx, s, "wn_note_add", map[string]any{"id": "b:def456", "name": "wn:branch"})
+	if res.IsError {
+		t.Fatalf("res = %q", mcpResultText(res))
+	}
+	store, err := NewFileStore(bDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	it, err := store.Get("def456")
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx := it.NoteIndexByName(NoteNameBranch)
+	if idx < 0 || it.Notes[idx].Body != "foreign-branch" {
+		t.Errorf("notes = %+v", it.Notes)
 	}
 }

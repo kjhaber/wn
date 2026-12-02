@@ -111,6 +111,9 @@ func resolveMCPTarget(scope mcpScope, idArg string, write bool) (mcpTarget, *mcp
 		t.Root, t.ID = own, idArg
 	default:
 		tg, err := ResolveTarget(TargetOptions{Global: true}, idArg)
+		if errors.Is(err, ErrNoProjectInScope) {
+			return mcpTarget{}, errResult("no project in scope; pass <project>:<id> or the project parameter"), nil
+		}
 		if err != nil {
 			return mcpTarget{}, errResult(err.Error()), nil
 		}

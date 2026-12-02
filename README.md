@@ -206,6 +206,8 @@ Tools: `wn_add`, `wn_list`, `wn_done`, `wn_undone`, `wn_desc`, `wn_show`, `wn_it
 
 **Agent reach and `mcp.cross_project`.** By default an MCP agent can *read* and *capture* (`wn_add`) in any registered project, but can only *change* items in its own project. Writes that target another project fail with `cross-project changes are disabled; set mcp.cross_project=true in your user settings to allow`, without touching anything. Moving an item from your own project into another project (`wn_move`) is allowed, since it only adds to the destination; moving an item out of another project is a change and is gated. `wn_verify` counts as a write because it runs a command in the target project. The setting is read only from user-level settings files, never from a project's `.wn/settings.json`. `mcp.*` settings cannot be changed over MCP (`wn_settings_set` refuses them in every scope); only the user can set them, with `wn settings set`. **Limit of the gate:** on a server without a fixed root, the request `root` parameter selects the agent's own project and is not gated, so the gate is a hard boundary only for fixed-root servers (`wn mcp <path>` / `WN_ROOT`) and for calls that do not pass `root`.
 
+More broadly, the gate guards against mistakes and accidental cross-project changes, not against an agent deliberately working around it: agents with shell access, or that can otherwise run commands, are not contained. `mcp.*` and `verify` cannot be changed over MCP (`wn_settings_set` refuses both in every scope), so an agent cannot enable the gate or plant a command for `wn_verify` that way.
+
 ## Settings
 
 Settings are loaded in order (later files override earlier ones, field by field):

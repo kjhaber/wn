@@ -99,11 +99,15 @@ func handleWnNoteAdd(ctx context.Context, req *mcp.CallToolRequest, in wnNoteAdd
 		trimmed := strings.TrimSpace(in.Body)
 		switch {
 		case trimmed == "" && in.Name == NoteNameBranch:
-			cwd, err := os.Getwd()
-			if err != nil {
-				return errResult(fmt.Sprintf("wn:branch: %v", err)), nil
+			dir := t.Root
+			if !t.Foreign {
+				cwd, err := os.Getwd()
+				if err != nil {
+					return errResult(fmt.Sprintf("wn:branch: %v", err)), nil
+				}
+				dir = cwd
 			}
-			branch, err := CurrentBranchInDir(cwd)
+			branch, err := CurrentBranchInDir(dir)
 			if err != nil {
 				return errResult(fmt.Sprintf("wn:branch: could not detect current git branch: %v", err)), nil
 			}

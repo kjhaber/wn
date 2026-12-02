@@ -222,7 +222,7 @@ func TestResolveMCPTargetNoOwnRootGlobal(t *testing.T) {
 		t.Errorf("text = %q", mcpResultText(res))
 	}
 	_, res, _ = resolveMCPTarget(mcpScope{}, "", false)
-	if res == nil || !strings.Contains(mcpResultText(res), ErrNoProjectInScope.Error()) {
+	if res == nil || !strings.Contains(mcpResultText(res), "no project in scope; pass <project>:<id> or the project parameter") {
 		t.Errorf("empty id: %q", mcpResultText(res))
 	}
 }
