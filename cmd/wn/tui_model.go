@@ -303,7 +303,7 @@ func (m tuiModel) cmdLoad() tea.Cmd {
 	return func() tea.Msg {
 		items, err := m.store.List()
 		if err != nil {
-			return tuiErrMsg{err}
+			return tuiErrMsg{err: err, gen: gen}
 		}
 		var skipped []string
 		if m.multi != nil {
@@ -727,13 +727,4 @@ func runTUI(cmd *cobra.Command, args []string, flags *tuiFlags) error {
 		}
 	}
 	return err
-}
-
-// tuiRoot resolves the project root for the TUI, honouring -p/-g.
-func tuiRoot() (string, error) {
-	t, err := wn.ResolveTarget(scopeOpts, "")
-	if err != nil {
-		return "", err
-	}
-	return t.Root, nil
 }

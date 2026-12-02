@@ -163,19 +163,37 @@ func TestMCPProjects(t *testing.T) {
 	if res.IsError {
 		t.Fatalf("error: %q", mcpResultText(res))
 	}
-	var rows []struct {
-		Name, Path, Status string
-		Default            bool
-	}
-	if err := json.Unmarshal([]byte(strings.ToLower(mcpResultText(res))), &rows); err != nil {
+	var rows []projectOut
+	if err := json.Unmarshal([]byte(mcpResultText(res)), &rows); err != nil {
 		t.Fatal(err)
 	}
 	def := map[string]bool{}
 	for _, r := range rows {
 		def[r.Name] = r.Default
+		if r.Path == "" || r.Status != "ok" {
+			t.Errorf("row %+v: want path and status ok", r)
+		}
 	}
 	if len(def) != 2 || def["a"] || !def["b"] {
 		t.Errorf("rows = %v (%s)", def, mcpResultText(res))
+	}
+	var raw []map[string]any
+	if err := json.Unmarshal([]byte(mcpResultText(res)), &raw); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range raw {
+		for _, k := range []string{"name", "path", "status"} {
+			if _, ok := r[k]; !ok {
+				t.Errorf("row missing key %q: %v", k, r)
+			}
+		}
+		if r["name"] == "a" {
+			if _, ok := r["default"]; ok {
+				t.Errorf("non-default row should omit default: %v", r)
+			}
+		} else if r["default"] != true {
+			t.Errorf("default row: %v", r)
+		}
 	}
 }
 

@@ -90,7 +90,7 @@ func completeItemIDs(cmd *cobra.Command, args []string, toComplete string) ([]st
 	return out, dir
 }
 
-// completeLaunchArgs completes launch's [runner] [id]: ids for the second
+// completeLaunchArgs completes launch's and do's [runner] [id]: ids for the second
 // argument, or for the first when it looks like a qualified id.
 func completeLaunchArgs(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 	if len(args) == 1 || strings.Contains(toComplete, ":") {
@@ -121,13 +121,15 @@ func registerCompletions(root *cobra.Command) {
 		}
 		return nil
 	}
-	for _, name := range []string{"show", "done", "undone", "claim", "release", "log", "do", "rm", "pick", "edit", "worktree"} {
+	for _, name := range []string{"show", "done", "undone", "claim", "release", "log", "rm", "pick", "edit", "worktree"} {
 		if c := find(name); c != nil {
 			c.ValidArgsFunction = completeItemIDs
 		}
 	}
-	if c := find("launch"); c != nil {
-		c.ValidArgsFunction = completeLaunchArgs
+	for _, name := range []string{"launch", "do"} {
+		if c := find(name); c != nil {
+			c.ValidArgsFunction = completeLaunchArgs
+		}
 	}
 	if c := find("move"); c != nil {
 		c.ValidArgsFunction = completeMoveArgs

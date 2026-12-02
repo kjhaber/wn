@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/kjhaber/wn/internal/wn"
@@ -12,8 +13,8 @@ func (m *tuiModel) loadGlobalMeta() {
 	m.currentIDs = readCurrentIDs(m.multi)
 	m.projectWidth = 0
 	for _, p := range m.multi.Projects() {
-		if len(p) > m.projectWidth {
-			m.projectWidth = len(p)
+		if n := utf8.RuneCountInString(p); n > m.projectWidth {
+			m.projectWidth = n
 		}
 	}
 }

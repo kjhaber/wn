@@ -13,7 +13,7 @@ type projectOut struct {
 	Name    string `json:"name"`
 	Path    string `json:"path"`
 	Status  string `json:"status"`
-	Default bool   `json:"default"`
+	Default bool   `json:"default,omitempty"`
 }
 
 // handleWnProjects lists registered projects with their status and which is the default.

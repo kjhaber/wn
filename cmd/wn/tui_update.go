@@ -40,7 +40,10 @@ type tuiEditorMsg struct {
 	project string // global add: target project name
 	err     error
 }
-type tuiErrMsg struct{ err error }
+type tuiErrMsg struct {
+	err error
+	gen int // scopeGen at the time the command was issued; stale errors are dropped
+}
 
 type tuiLaunchMsg struct {
 	id  string
@@ -101,6 +104,9 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tuiErrMsg:
+		if msg.gen != m.scopeGen {
+			return m, nil // stale error from before a scope toggle
+		}
 		m.err = msg.err
 		return m, nil
 
@@ -262,13 +268,18 @@ func (m tuiModel) handleKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
 			if err := m.store.Delete(id); err != nil {
 				m.err = err
 			} else {
-				if root, bare, project, err := m.metaRootFor(id); err == nil {
-					_ = wn.WithMetaLock(root, func(meta wn.Meta) (wn.Meta, error) {
+				root, bare, project, err := m.metaRootFor(id)
+				if err == nil {
+					err = wn.WithMetaLock(root, func(meta wn.Meta) (wn.Meta, error) {
 						if meta.CurrentID == bare {
 							meta.CurrentID = ""
 						}
 						return meta, nil
 					})
+				}
+				if err != nil {
+					m.err = err
+				} else {
 					m.clearCurrent(project, bare)
 				}
 				m.msg = "deleted: " + id
@@ -453,11 +464,14 @@ func (m tuiModel) handleEditor(msg tuiEditorMsg) (tuiModel, tea.Cmd) {
 			m.err = err
 			return m, nil
 		}
-		_ = wn.WithMetaLock(m.root, func(meta wn.Meta) (wn.Meta, error) {
+		if err := wn.WithMetaLock(m.root, func(meta wn.Meta) (wn.Meta, error) {
 			meta.CurrentID = id
 			return meta, nil
-		})
-		m.currentID = id
+		}); err != nil {
+			m.err = err
+		} else {
+			m.currentID = id
+		}
 		m.msg = "added: " + id
 	case tuiEditorEdit:
 		err := m.store.UpdateItem(msg.id, func(it *wn.Item) (*wn.Item, error) {
@@ -812,11 +826,14 @@ func (m tuiModel) addInProject(project, content string) (tuiModel, tea.Cmd) {
 		m.err = err
 		return m, nil
 	}
-	_ = wn.WithMetaLock(st.Root(), func(meta wn.Meta) (wn.Meta, error) {
+	if err := wn.WithMetaLock(st.Root(), func(meta wn.Meta) (wn.Meta, error) {
 		meta.CurrentID = id
 		return meta, nil
-	})
-	m.setCurrent(project, id)
+	}); err != nil {
+		m.err = err
+	} else {
+		m.setCurrent(project, id)
+	}
 	m.lastAddProject = project
 	m.msg = "added: " + wn.QualifyID(project, id)
 	return m, m.cmdLoad()

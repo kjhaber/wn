@@ -180,3 +180,18 @@ func TestAddResolvesTargetBeforeEditor(t *testing.T) {
 		t.Errorf("editor was invoked before target resolution")
 	}
 }
+
+func TestAddGlobalFlagDefaultIsCwdProjectUnqualified(t *testing.T) {
+	aDir, _ := setupTwoProjects(t)
+	if err := wn.SetUserDefaultProject("a"); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(aDir)
+	out := runCmd(t, []string{"add", "-g", "-m", "x"})
+	if !regexp.MustCompile(`^added entry [0-9a-f]{6}\n$`).MatchString(out) {
+		t.Errorf("stdout = %q, want unqualified id", out)
+	}
+	if !hasDesc(t, aDir, "x") {
+		t.Errorf("item not in a")
+	}
+}

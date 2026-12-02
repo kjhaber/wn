@@ -53,8 +53,9 @@ func TestSettingsEditHonorsProjectFlag(t *testing.T) {
 func TestSettingsUnknownProjectErrors(t *testing.T) {
 	setupTwoProjects(t)
 	_, err := runCmdErr(t, []string{"-p", "typo", "settings", "get", "sort"})
-	if err == nil || !strings.Contains(err.Error(), "typo") || !strings.Contains(err.Error(), "a") || !strings.Contains(err.Error(), "b") {
-		t.Fatalf("err = %v", err)
+	want := `unknown project "typo" (registered: a, b)`
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %q", err, want)
 	}
 }
 

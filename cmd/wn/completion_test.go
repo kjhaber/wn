@@ -88,3 +88,23 @@ func TestRegisterCompletionsWires(t *testing.T) {
 		t.Error("-p has no completion function")
 	}
 }
+
+func TestCompleteDoArgsShape(t *testing.T) {
+	setupTwoProjects(t)
+	root := newRootCmd()
+	registerCompletions(root)
+	do, _, err := root.Find([]string{"do"})
+	if err != nil || do.ValidArgsFunction == nil {
+		t.Fatalf("do not wired: %v", err)
+	}
+	// Arg 0 (runner) must not offer item ids.
+	got, _ := do.ValidArgsFunction(completionCmd(t, nil), nil, "")
+	if len(got) != 0 {
+		t.Errorf("arg 0 offered %v, want no item ids", got)
+	}
+	// Arg 1 offers ids.
+	got, _ = do.ValidArgsFunction(completionCmd(t, nil), []string{"runner"}, "")
+	if want := []string{"a:abc123", "b:abc123", "b:def456"}; !reflect.DeepEqual(candidateIDs(got), want) {
+		t.Errorf("arg 1 got %v", got)
+	}
+}

@@ -24,22 +24,44 @@ func InboxRoot() (string, error) {
 	return filepath.Join(dir, inboxProjectName), nil
 }
 
-// SetUserDefaultProject writes default_project into the user settings file.
+// SetUserDefaultProject writes default_project into the user settings file. It also
+// removes default_project from the user-local settings file so it cannot shadow the main file.
 func SetUserDefaultProject(name string) error {
 	path, err := userSettingsPath()
 	if err != nil {
 		return err
 	}
-	return SettingsSetValue(path, "default_project", name)
+	if err := SettingsSetValue(path, "default_project", name); err != nil {
+		return err
+	}
+	return clearUserLocalDefaultProject()
 }
 
-// ClearUserDefaultProject removes default_project from the user settings file.
+// ClearUserDefaultProject removes default_project from the user settings file and the
+// user-local settings file.
 func ClearUserDefaultProject() error {
 	path, err := userSettingsPath()
 	if err != nil {
 		return err
 	}
-	return SettingsDeleteValue(path, "default_project")
+	if err := SettingsDeleteValue(path, "default_project"); err != nil {
+		return err
+	}
+	return clearUserLocalDefaultProject()
+}
+
+// clearUserLocalDefaultProject removes default_project from the user-local settings file, if one is configured.
+func clearUserLocalDefaultProject() error {
+	named, err := UserSettingsNamedPaths()
+	if err != nil {
+		return err
+	}
+	for _, n := range named {
+		if n.Name == "user-local" {
+			return SettingsDeleteValue(n.Path, "default_project")
+		}
+	}
+	return nil
 }
 
 func defaultProjectUnavailable(name, reason string) error {

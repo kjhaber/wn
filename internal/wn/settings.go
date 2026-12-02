@@ -336,11 +336,13 @@ func ReadSettingsInRoot(root string) (Settings, error) {
 	if err != nil {
 		return user, nil
 	}
+	project.MCP = MCPSettings{} // mcp.* is user-level only
 	merged := MergeSettings(user, project)
 	local, err := readSettingsFromPath(ProjectLocalSettingsPath(root))
 	if err != nil {
 		return merged, nil
 	}
+	local.MCP = MCPSettings{} // mcp.* is user-level only
 	return MergeSettings(merged, local), nil
 }
 

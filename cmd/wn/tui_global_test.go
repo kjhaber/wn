@@ -854,3 +854,21 @@ func TestStaleLoadDoesNotTouchCurrent(t *testing.T) {
 		t.Errorf("project currentID touched: %q", got)
 	}
 }
+
+func TestProjectWidthCountsRunes(t *testing.T) {
+	t.Setenv("WN_CONFIG_DIR", t.TempDir())
+	t.Setenv("WN_ROOT", "")
+	dir, _ := setupWnRoot(t)
+	const name = "プロジェクト" // 6 runes, 18 bytes
+	// Registered names are ASCII, but a hand-edited registry may hold others.
+	reg := &wn.Registry{Projects: map[string]wn.RegistryEntry{name: {Path: dir}}}
+	multi, err := wn.NewMultiStore(reg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newGlobalTUI(multi, "", wn.Settings{}, tuiState{StatusFilter: tuiFilterActive, GroupMode: tuiGroupModeProject})
+	m.loadGlobalMeta()
+	if m.projectWidth != 6 {
+		t.Errorf("projectWidth = %d, want 6", m.projectWidth)
+	}
+}

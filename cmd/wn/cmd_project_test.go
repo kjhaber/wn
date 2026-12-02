@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -430,19 +431,22 @@ func TestLaunchRunnerOnlyOutsideProject(t *testing.T) {
 	}
 }
 
-func TestTUIProjectFlagResolvesRoot(t *testing.T) {
+func TestScopeCtxProjectFlagResolvesRoot(t *testing.T) {
 	_, bDir := setupTwoProjects(t)
 	old := scopeOpts
 	defer func() { scopeOpts = old }()
 	scopeOpts = wn.TargetOptions{Project: "b"}
-	got, err := tuiRoot()
+	sc, err := newScopeCtx()
 	if err != nil {
 		t.Fatal(err)
 	}
+	if sc.Multi != nil {
+		t.Fatal("-p b should give a single-project scope")
+	}
 	want, _ := filepath.EvalSymlinks(bDir)
-	g, _ := filepath.EvalSymlinks(got)
+	g, _ := filepath.EvalSymlinks(sc.Root)
 	if g != want {
-		t.Errorf("tuiRoot = %q, want %q", g, want)
+		t.Errorf("scope root = %q, want %q", g, want)
 	}
 }
 
@@ -592,5 +596,37 @@ func TestProjectRmNonDefaultNoNote(t *testing.T) {
 	s, _ := wn.ReadSettings()
 	if s.DefaultProject != "b" {
 		t.Errorf("DefaultProject = %q", s.DefaultProject)
+	}
+}
+
+func TestProjectListToleratesBadSettings(t *testing.T) {
+	setupTwoProjects(t)
+	bad := filepath.Join(t.TempDir(), "bad.json")
+	if err := os.WriteFile(bad, []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WN_SETTINGS_USER", bad)
+
+	var stderr bytes.Buffer
+	var err error
+	out := captureStdout(t, func() {
+		root := newRootCmd()
+		root.SetArgs([]string{"project", "list"})
+		root.SetErr(&stderr)
+		root.SilenceErrors = true
+		err = root.Execute()
+	})
+	if err != nil {
+		t.Fatalf("list should tolerate bad settings: %v", err)
+	}
+	if !strings.Contains(out, "a") || !strings.Contains(out, "b") || strings.Contains(out, "*") {
+		t.Errorf("out = %q, want both projects and no default marker", out)
+	}
+	if !strings.HasPrefix(stderr.String(), "wn: could not read settings: ") {
+		t.Errorf("stderr = %q", stderr.String())
+	}
+
+	if _, err := runCmdErr(t, []string{"project", "rm", "b"}); err == nil {
+		t.Error("rm should still error on unreadable settings")
 	}
 }

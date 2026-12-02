@@ -202,6 +202,68 @@ func TestMoveDropDeps(t *testing.T) {
 	if last.Kind != "dependency_removed" || last.Msg != "moved to d" {
 		t.Errorf("y last log = %+v", last)
 	}
+	if _, err := s.Get("aa1111"); err == nil {
+		t.Error("source item still exists after move")
+	}
+	x, err := s.Get("x")
+	if err != nil {
+		t.Fatalf("x missing: %v", err)
+	}
+	if len(x.DependsOn) != 0 || len(x.Log) != 1 || x.Log[0].Kind != "created" {
+		t.Errorf("x was modified: %+v", x)
+	}
+}
+
+func TestMoveDropDepsWithCollision(t *testing.T) {
+	sr, dr, s, d := moveDepsSetup(t)
+	other := moveItemFixture("aa1111")
+	other.Description = "dst original"
+	_ = d.Put(other)
+	res, err := MoveItem(MoveEndpoint{sr, "s"}, MoveEndpoint{dr, "d"}, "aa1111", MoveOptions{DropDeps: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.IDChanged || res.NewID == "aa1111" {
+		t.Fatalf("res = %+v", res)
+	}
+	if strings.Join(res.DroppedDeps, ",") != "x,y" {
+		t.Errorf("DroppedDeps = %v", res.DroppedDeps)
+	}
+	o, _ := d.Get("aa1111")
+	if o.Description != "dst original" {
+		t.Error("dst original modified")
+	}
+	m, err := d.Get(res.NewID)
+	if err != nil || len(m.DependsOn) != 0 || m.Description != "thing aa1111" {
+		t.Errorf("moved = %+v, %v", m, err)
+	}
+	y, _ := s.Get("y")
+	for _, dep := range y.DependsOn {
+		if dep == "aa1111" {
+			t.Error("y still depends on moved item")
+		}
+	}
+	if _, err := s.Get("aa1111"); err == nil {
+		t.Error("source item still exists")
+	}
+}
+
+func TestMoveDropDepsNoLinks(t *testing.T) {
+	sr, dr, s, d := moveSetup(t)
+	_ = s.Put(moveItemFixture("aa1111"))
+	res, err := MoveItem(MoveEndpoint{sr, "s"}, MoveEndpoint{dr, "d"}, "aa1111", MoveOptions{DropDeps: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.DroppedDeps) != 0 {
+		t.Errorf("DroppedDeps = %v, want empty", res.DroppedDeps)
+	}
+	if _, err := d.Get("aa1111"); err != nil {
+		t.Errorf("dst missing: %v", err)
+	}
+	if _, err := s.Get("aa1111"); err == nil {
+		t.Error("source item still exists")
+	}
 }
 
 func TestMoveDeleteFailureReportsDuplicate(t *testing.T) {
