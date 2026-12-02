@@ -372,7 +372,19 @@ func runPick(cmd *cobra.Command, args []string, flags *pickFlags) error {
 	if len(args) == 1 && args[0] != "-" && args[0] != "." {
 		idArg = args[0]
 	}
-	cc, bareID, err := newCmdCtxForID(idArg)
+	var cc *cmdCtx
+	var multi *wn.MultiStore
+	bareID := ""
+	var err error
+	if len(args) == 0 {
+		var sc *scopeCtx
+		sc, err = newScopeCtx()
+		if err == nil {
+			cc, multi = sc.cmdCtx, sc.Multi
+		}
+	} else {
+		cc, bareID, err = newCmdCtxForID(idArg)
+	}
 	if err != nil {
 		return err
 	}
@@ -501,6 +513,24 @@ func runPick(cmd *cobra.Command, args []string, flags *pickFlags) error {
 		return err
 	}
 	if id == "" {
+		return nil
+	}
+	if multi != nil {
+		root, _, bare, err := multi.RootFor(id)
+		if err != nil {
+			return err
+		}
+		item, err := cc.Store.Get(id)
+		if err != nil {
+			return err
+		}
+		if err := wn.WithMetaLock(root, func(m wn.Meta) (wn.Meta, error) {
+			m.CurrentID = bare
+			return m, nil
+		}); err != nil {
+			return err
+		}
+		fmt.Printf("%s %s\n", item.ID, wn.FirstLine(item.Description))
 		return nil
 	}
 	return wn.WithMetaLock(cc.Root, func(m wn.Meta) (wn.Meta, error) {

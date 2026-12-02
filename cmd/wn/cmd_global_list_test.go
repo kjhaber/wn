@@ -233,3 +233,107 @@ func TestListGlobalDefaultGroupFirst(t *testing.T) {
 		t.Fatalf("expected b before a: %q", out)
 	}
 }
+
+// pickStdin replaces os.Stdin with the given input for the test's duration.
+func pickStdin(t *testing.T, input string) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	orig := os.Stdin
+	os.Stdin = r
+	t.Cleanup(func() {
+		os.Stdin = orig
+		_ = r.Close()
+	})
+	if _, err := w.WriteString(input); err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Close()
+}
+
+// pickIndexOf runs a cancelled pick (empty stdin line) and returns the 1-based
+// row number of the given qualified id in the numbered list.
+func pickIndexOf(t *testing.T, args []string, qid string) string {
+	t.Helper()
+	t.Setenv("WN_PICKER", "numbered")
+	pickStdin(t, "\n")
+	out := runCmd(t, args)
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) >= 2 && strings.TrimSuffix(f[1], ":") == qid {
+			return strings.TrimSuffix(f[0], ".")
+		}
+	}
+	t.Fatalf("%s not listed in %q", qid, out)
+	return ""
+}
+
+func TestPickGlobalSetsCurrentInOwningProject(t *testing.T) {
+	_, bDir := setupTwoProjects(t)
+	n := pickIndexOf(t, []string{"pick"}, "b:def456")
+	pickStdin(t, n+"\n")
+	out := runCmd(t, []string{"pick"})
+	if !strings.Contains(out, "b:def456") {
+		t.Errorf("out = %q, want qualified id", out)
+	}
+	meta, err := wn.ReadMeta(bDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta.CurrentID != "def456" {
+		t.Errorf("b CurrentID = %q, want def456", meta.CurrentID)
+	}
+}
+
+func TestPickGlobalFilters(t *testing.T) {
+	aDir, _ := setupTwoProjects(t)
+	aStore, err := wn.NewFileStore(aDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	it, err := aStore.Get("abc123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	it.Done = true
+	if err := aStore.Put(it); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WN_PICKER", "numbered")
+	pickStdin(t, "\n")
+	out := runCmd(t, []string{"pick", "--done"})
+	if !strings.Contains(out, "a:abc123") {
+		t.Errorf("done item missing: %q", out)
+	}
+	if strings.Contains(out, "b:def456") || strings.Contains(out, "b:abc123") {
+		t.Errorf("undone items listed with --done: %q", out)
+	}
+}
+
+func TestPickGlobalDashErrors(t *testing.T) {
+	setupTwoProjects(t)
+	_, err := runCmdErr(t, []string{"pick", "-"})
+	if err == nil || !strings.Contains(err.Error(), "no project in scope") {
+		t.Errorf("err = %v, want no project in scope", err)
+	}
+}
+
+func TestPickProjectScopeUnchanged(t *testing.T) {
+	aDir, _ := setupTwoProjects(t)
+	t.Chdir(aDir)
+	t.Setenv("WN_PICKER", "numbered")
+	pickStdin(t, "1\n")
+	out := runCmd(t, []string{"pick"})
+	if strings.Contains(out, "a:") || strings.Contains(out, "b:") {
+		t.Errorf("project-scope pick should use bare ids: %q", out)
+	}
+	meta, err := wn.ReadMeta(aDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta.CurrentID != "abc123" {
+		t.Errorf("CurrentID = %q, want abc123", meta.CurrentID)
+	}
+}
