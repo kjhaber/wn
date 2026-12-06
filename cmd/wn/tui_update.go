@@ -110,6 +110,9 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.err = msg.err
 		return m, nil
 
+	case tuiExitArmTimeoutMsg:
+		return m.handleExitArmTimeout(msg), nil
+
 	case tuiEditorMsg:
 		return m.handleEditor(msg)
 
@@ -140,6 +143,8 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m tuiModel) handleKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
+	wasPendingExit := m.pendingExit
+	m.pendingExit = false
 	m.msg = ""
 	m.err = nil
 	switch msg.String() {
@@ -325,6 +330,12 @@ func (m tuiModel) handleKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
 		m.refreshViewport()
 
 	case "esc":
+		// Esc first resets the view; once nothing is left to reset it arms
+		// exit, and a second Esc within tuiExitArmWindow quits.
+		if wasPendingExit {
+			return m, tea.Quit
+		}
+		atDefault := m.isDefaultView()
 		m.filterMode = false
 		m.filterText = ""
 		m.statusFilter = tuiFilterActive
@@ -335,6 +346,9 @@ func (m tuiModel) handleKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
 		m.cursor = 0
 		m.listOffset = 0
 		m.refreshViewport()
+		if atDefault {
+			return m.armExit()
+		}
 
 	case "r":
 		it := m.selected()

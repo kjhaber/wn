@@ -230,6 +230,9 @@ type tuiModel struct {
 
 	watchCh <-chan struct{} // non-nil when fsnotify watcher is active; nil falls back to polling
 
+	pendingExit bool // Esc pressed at the default view; another Esc within tuiExitArmWindow quits
+	exitArmSeq  int  // incremented per arm; matches tuiExitArmTimeoutMsg.seq
+
 	msg string
 	err error
 }

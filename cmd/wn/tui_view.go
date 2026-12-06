@@ -320,7 +320,7 @@ func tuiHelpContent() string {
 	b.WriteString("  [m]  move to project\n")
 	b.WriteString("\nNavigation & Filter:\n")
 	b.WriteString("  [/]  search by text        [#]  search by tag\n")
-	b.WriteString("  [f]  cycle status filter   [Esc]  reset to defaults\n")
+	b.WriteString("  [f]  cycle status filter   [Esc]  reset view; at defaults, Esc twice quits\n")
 	b.WriteString("  [↑/k]  move up             [↓/j]  move down\n")
 	b.WriteString("  [PgUp/PgDn]  scroll detail pane\n")
 	b.WriteString("\nGrouping:\n")
