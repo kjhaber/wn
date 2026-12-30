@@ -31,11 +31,13 @@ type tuiVisibleListRow struct {
 
 // tuiFooterLayout selects which footer line View renders.
 type tuiFooterLayout struct {
-	kind       string // "error", "filter", "choose", "msg", "hints", "help_hints"
+	kind       string // "error", "filter", "close", "choose", "msg", "hints", "help_hints"
 	err        error
 	filterText string
 	msg        string
 	showHelp   bool
+	closeID    string // "close" kind: item being closed
+	closeText  string // "close" kind: reason typed so far
 	chosen     string // "choose" kind: highlighted project name
 	prompt     string // "choose" kind: "add to: " or "move to: "
 }
@@ -82,6 +84,9 @@ func tuiComputeFooterLayout(m tuiModel) tuiFooterLayout {
 		}
 		return tuiFooterLayout{kind: "choose", chosen: name, prompt: prompt,
 			msg: prompt + name + "  (←/→ choose, enter confirm, esc cancel)"}
+	}
+	if m.closeMode {
+		return tuiFooterLayout{kind: "close", closeID: m.closeID, closeText: m.closeText}
 	}
 	if m.filterMode {
 		return tuiFooterLayout{kind: "filter", filterText: m.filterText}
@@ -188,6 +193,8 @@ func tuiRenderItemRow(m tuiModel, it *wn.Item, selected bool, now time.Time) str
 	switch {
 	case it.Done && it.DoneStatus == wn.DoneStatusSuspend:
 		indicator = "~"
+	case it.Done && it.DoneStatus == wn.DoneStatusClosed:
+		indicator = "✗"
 	case it.Done:
 		indicator = "✓"
 	case wn.IsInProgress(it, now):
@@ -251,6 +258,8 @@ func tuiRenderFooter(fl tuiFooterLayout) string {
 		return styleErrMsg.Render(" error: " + fl.err.Error())
 	case "filter":
 		return styleFooter.Render(fmt.Sprintf(" filter: /%s_  (Enter to confirm, Esc to cancel)", fl.filterText))
+	case "close":
+		return styleFooter.Render(fmt.Sprintf(" close %s, reason: %s_  (Enter to close, Esc to cancel)", fl.closeID, fl.closeText))
 	case "choose":
 		return styleFooter.Render(" "+fl.prompt) + styleKey.Render(fl.chosen) +
 			styleFooter.Render("  (←/→ choose, enter confirm, esc cancel)")
@@ -317,7 +326,7 @@ func tuiHelpContent() string {
 	b.WriteString("  [u]  mark undone               [-]  suspend\n")
 	b.WriteString("  [D]  delete                    [r]  respond to prompt\n")
 	b.WriteString("  [↵]  set as current            [>]  launch in worktree\n")
-	b.WriteString("  [m]  move to project\n")
+	b.WriteString("  [m]  move to project           [X]  close with reason\n")
 	b.WriteString("\nNavigation & Filter:\n")
 	b.WriteString("  [/]  search by text        [#]  search by tag\n")
 	b.WriteString("  [f]  cycle status filter   [Esc]  reset view; at defaults, Esc twice quits\n")

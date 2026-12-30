@@ -203,6 +203,12 @@ type tuiModel struct {
 	filterText   string
 	statusFilter string // tuiFilterAll / tuiFilterActive / tuiFilterReview / tuiFilterDone
 
+	// Close-with-reason prompt (X): closeID is the item being closed, captured
+	// when the prompt opens so a reload cannot change the target.
+	closeMode bool
+	closeID   string
+	closeText string
+
 	groupMode       string          // tuiGroupModeStatus / tuiGroupModeTags / tuiGroupModeNone
 	collapsedGroups map[string]bool // group keys that are currently collapsed
 

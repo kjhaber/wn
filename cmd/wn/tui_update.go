@@ -128,6 +128,9 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.choosing {
 			return m.handleChooseKey(msg)
 		}
+		if m.closeMode {
+			return m.handleCloseKey(msg)
+		}
 		if m.filterMode {
 			return m.handleFilterKey(msg)
 		}
@@ -264,6 +267,13 @@ func (m tuiModel) handleKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
 				m.msg = "suspended: " + it.ID
 				return m, m.cmdLoad()
 			}
+		}
+
+	case "X":
+		if it := m.selected(); it != nil {
+			m.closeMode = true
+			m.closeID = it.ID
+			m.closeText = ""
 		}
 
 	case "u":
@@ -408,6 +418,38 @@ func (m tuiModel) handleFilterKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
 			m.cursor = 0
 			m.listOffset = 0
 			m.refreshViewport()
+		}
+	}
+	return m, nil
+}
+
+// handleCloseKey edits the one-line close reason opened by X. Enter closes
+// m.closeID with the reason (empty is allowed); Esc cancels.
+func (m tuiModel) handleCloseKey(msg tea.KeyMsg) (tuiModel, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		m.closeMode = false
+		m.closeID = ""
+		m.closeText = ""
+	case "enter":
+		id, reason := m.closeID, strings.TrimSpace(m.closeText)
+		m.closeMode = false
+		m.closeID = ""
+		m.closeText = ""
+		m.err = nil
+		if err := wn.SetStatus(m.store, id, wn.StatusClosed, wn.StatusOpts{DoneMessage: reason}); err != nil {
+			m.err = err
+			return m, nil
+		}
+		m.msg = "closed: " + id
+		return m, m.cmdLoad()
+	case "backspace", "ctrl+h":
+		if runes := []rune(m.closeText); len(runes) > 0 {
+			m.closeText = string(runes[:len(runes)-1])
+		}
+	default:
+		if len(msg.Runes) > 0 {
+			m.closeText += string(msg.Runes)
 		}
 	}
 	return m, nil
