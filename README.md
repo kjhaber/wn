@@ -251,8 +251,7 @@ Missing files are silently skipped. Use `wn settings show` to see the merged eff
       "cmd": "claude {{.ResumeFlag}} --print --dangerously-skip-permissions \"{{.Prompt}}\""
     },
     "tmux-claude": {
-      "cmd": "tmux new-window -c {{.Worktree}} 'claude -p \"{{.Prompt}}\"'",
-      "leave_worktree": true
+      "cmd": "tmux new-window -c {{.Worktree}} 'claude -p \"{{.Prompt}}\"'"
     }
   },
 
@@ -294,7 +293,6 @@ Missing files are silently skipped. Use `wn settings show` to see the merged eff
 | `worktree.claim` | How long to claim an item when setting up a worktree (e.g. `"2h"`). |
 | `runners.<name>.cmd` | Command template for a named runner. `{{.Prompt}}`, `{{.Worktree}}`, `{{.Branch}}`, `{{.ItemID}}`, `{{.ResumeFlag}}`, and `{{.SessionID}}` are available. `{{.ResumeFlag}}` expands to `--resume <session-id>` if a `claude-session` note exists on the item, or `""` if not—enabling automatic session resume. |
 | `runners.<name>.prompt` | Per-runner prompt template (default `{{.Description}}`). Fields: `{{.ItemID}}`, `{{.Description}}`, `{{.FirstLine}}`, `{{.Worktree}}`, `{{.Branch}}`. |
-| `runners.<name>.leave_worktree` | If true, keep the worktree after the runner finishes. Defaults to false; recommended true for async runners. |
 | `agent.default` | Default runner name for `wn do` (sync). |
 | `agent.default_launch` | Default runner name for `wn launch` (async). |
 | `agent.delay` | Delay between items in loop mode (e.g. `"10s"`). |
@@ -332,7 +330,7 @@ WORKTREE=$(wn worktree --next)
 
 ## Agent runners (`wn do`, `wn launch`)
 
-Runners are named command profiles defined in `settings.runners`. Each runner has a `cmd` template (and optionally a `prompt` template and `leave_worktree` flag). You can define as many as you like and switch between them by name.
+Runners are named command profiles defined in `settings.runners`. Each runner has a `cmd` template (and optionally a `prompt` template). You can define as many as you like and switch between them by name.
 
 ### `wn do` — sync runner
 
@@ -351,7 +349,7 @@ For unattended, automated agent runs. Requires `agent.default` to be set in sett
 4. Run the runner's `cmd` in the worktree with `WN_ROOT` set to the main repo, so the subagent's `wn mcp` uses the same queue.
 5. Stage and commit any uncommitted changes with a message from `agent.commit_template` (default: `wn <id>: <first line of description>`).
 6. Release the claim: if the item is now blocked (e.g. the agent created prompt dependencies via `wn prompt`), only the claim is cleared—the item stays undone until deps resolve. Otherwise the item is marked review-ready.
-7. Optionally remove the worktree (per runner's `leave_worktree`) or leave it for a PR.
+7. Leave the worktree in place. Remove it later with `wn cleanup worktrees` once the item is done and the branch is merged, or with `git worktree remove <path>`.
 8. Wait `agent.delay`, then loop.
 
 **Configuration example** (in `~/.config/wn/settings.json`):
@@ -383,7 +381,7 @@ For interactive workflows: open a tmux window, launch an IDE, or any command tha
 
 **`wn launch --loop -n N`** dispatches N items then exits.
 
-The worktree is always preserved for async runners (regardless of `leave_worktree`).
+The worktree is kept after `wn launch`. Remove it later with `wn cleanup worktrees` once the item is done and the branch is merged, or with `git worktree remove <path>`.
 
 **Example:** with `tmux-claude` configured as `default_launch`:
 ```bash
